@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Solar Orchestrator",
+        "description": "Configure Solar Orchestrator."
+      }
+    }
+  }
+}
