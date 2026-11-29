@@ -1,0 +1,30 @@
+name-template: "v$RESOLVED_VERSION"
+tag-template: "v$RESOLVED_VERSION"
+change-template: "- $TITLE (#$NUMBER) @$AUTHOR"
+no-changes-template: "- No user-facing changes in this release"
+version-resolver:
+  default: patch
+categories:
+  - title: "🚀 Features"
+    labels:
+      - enhancement
+      - feature
+  - title: "🐛 Fixes"
+    labels:
+      - bug
+      - fix
+  - title: "🧰 Maintenance"
+    labels:
+      - chore
+      - ci
+      - documentation
+autolabeler:
+  - label: component
+    files:
+      - "custom_components/**/*"
+  - label: tests
+    files:
+      - "tests/**/*"
+  - label: ci
+    files:
+      - ".github/workflows/**/*"
