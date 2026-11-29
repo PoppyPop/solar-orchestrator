@@ -21,6 +21,5 @@ htmlcov/
 home-assistant.log
 
 # Editors and OS artifacts
-.vscode/
 .idea/
 .DS_Store
