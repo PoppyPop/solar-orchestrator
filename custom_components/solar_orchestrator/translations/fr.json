@@ -1,0 +1,219 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Solar Orchestrator – Sources",
+      "description": "Configurez les capteurs et les entités d'aide. Les aides booléennes acceptent input_boolean.* (auto-créé si absent) ou switch.* (doit déjà exister).",
+        "data": {
+          "name": "Nom du gestionnaire",
+          "production_sensor": "Capteur de production",
+          "net_consumption_sensor": "Capteur de consommation nette (négatif = export)",
+          "total_consumption_sensor": "Capteur de consommation totale (optionnel)",
+        "enabled_entity": "Aide activé (input_boolean.* ou switch.*)",
+        "dry_run_entity": "Aide simulation (input_boolean.* ou switch.*)",
+        "debug_entity": "Aide débogage (input_boolean.* ou switch.*)"
+        }
+      },
+      "global_options": {
+        "title": "Solar Orchestrator – Options globales",
+        "description": "Configurez les intervalles et paramètres de budget.",
+        "data": {
+          "cycle_seconds": "Intervalle de décision (s)",
+          "validation_seconds": "Validation activation/désactivation (s)",
+          "off_hysteresis_w": "Hystérésis OFF (W)",
+          "battery_discharge_guard_w": "Garde décharge batterie (W)",
+          "budget_reservation_mode": "Mode de réservation budgétaire",
+          "allow_multiple_consumers": "Autoriser plusieurs activations par cycle",
+          "production_disable_threshold_w": "Seuil de désactivation production (W)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Un seul gestionnaire Solar Orchestrator est autorisé."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options Solar Orchestrator",
+        "menu_options": {
+          "manager_settings": "Paramètres du gestionnaire",
+          "consumer_menu": "Consommateurs",
+          "battery_menu": "Batteries"
+        }
+      },
+      "manager_settings": {
+        "title": "Paramètres du gestionnaire",
+        "data": {
+          "name": "Nom du gestionnaire",
+          "production_sensor": "Capteur de production",
+          "net_consumption_sensor": "Capteur de consommation nette",
+          "total_consumption_sensor": "Capteur de consommation totale (optionnel)",
+          "enabled_entity": "Aide activé",
+          "dry_run_entity": "Aide simulation",
+          "debug_entity": "Aide débogage",
+          "cycle_seconds": "Intervalle de décision (s)",
+          "validation_seconds": "Durée de validation (s)",
+          "off_hysteresis_w": "Hystérésis OFF (W)",
+          "battery_discharge_guard_w": "Garde décharge batterie (W)",
+          "budget_reservation_mode": "Mode de réservation budgétaire",
+          "allow_multiple_consumers": "Autoriser plusieurs activations par cycle",
+          "production_disable_threshold_w": "Seuil de désactivation production (W)"
+        }
+      },
+      "consumer_menu": {
+        "title": "Consommateurs",
+        "menu_options": {
+          "add_consumer": "Ajouter un consommateur",
+          "edit_consumer_pick": "Modifier un consommateur",
+          "remove_consumer_pick": "Supprimer un consommateur"
+        }
+      },
+      "add_consumer": {
+        "title": "Ajouter un consommateur",
+        "data": {
+          "consumer_id": "ID consommateur (immuable)",
+          "consumer_name": "Nom d'affichage",
+          "priority": "Priorité (plus haute = premier)",
+          "power_sensor": "Capteur de puissance",
+          "power_min_w": "Puissance minimale (W)",
+          "power_min_w_entity": "Entité puissance minimale (input_number.* ou number.*, remplace la valeur littérale)",
+          "action_entity_id": "Entité d'action",
+          "action_value_on": "Valeur ON de l'action",
+          "action_value_off": "Valeur OFF de l'action",
+          "group": "Nom du groupe (optionnel)",
+          "is_activable_entity": "Entité d'activabilité (optionnel)",
+          "manual_override_entity": "Aide forçage manuel (input_boolean.*, switch.*, optionnel)",
+          "variable_power": "Consommateur à puissance variable",
+          "validation_seconds": "Surcharge validation (s, optionnel)",
+          "off_hysteresis_w": "Surcharge hystérésis (W, optionnel)",
+          "budget_reservation_mode": "Surcharge mode réservation (optionnel)"
+        }
+      },
+      "edit_consumer_pick": {
+        "title": "Sélectionner le consommateur à modifier",
+        "data": {
+          "consumer_id": "Consommateur"
+        }
+      },
+      "edit_consumer": {
+        "title": "Modifier le consommateur",
+        "data": {
+          "consumer_name": "Nom d'affichage",
+          "priority": "Priorité",
+          "power_sensor": "Capteur de puissance",
+          "power_min_w": "Puissance minimale (W)",
+          "power_min_w_entity": "Entité puissance minimale",
+          "action_entity_id": "Entité d'action",
+          "action_value_on": "Valeur ON",
+          "action_value_off": "Valeur OFF",
+          "group": "Groupe",
+          "is_activable_entity": "Entité d'activabilité",
+          "manual_override_entity": "Aide forçage manuel",
+          "variable_power": "Puissance variable",
+          "validation_seconds": "Surcharge validation (s)",
+          "off_hysteresis_w": "Surcharge hystérésis (W)",
+          "budget_reservation_mode": "Surcharge mode réservation"
+        }
+      },
+      "remove_consumer_pick": {
+        "title": "Sélectionner le consommateur à supprimer",
+        "data": {
+          "consumer_id": "Consommateur"
+        }
+      },
+      "remove_consumer_confirm": {
+        "title": "Confirmer la suppression",
+        "description": "Supprimer le consommateur '{consumer_id}' ?"
+      },
+      "battery_menu": {
+        "title": "Batteries",
+        "menu_options": {
+          "add_battery": "Ajouter une batterie",
+          "edit_battery_pick": "Modifier une batterie",
+          "remove_battery_pick": "Supprimer une batterie"
+        }
+      },
+      "add_battery": {
+        "title": "Ajouter une batterie",
+        "data": {
+          "battery_id": "ID batterie",
+          "battery_power_sensor": "Capteur de puissance",
+          "battery_action_entity_id": "Entité d'action",
+          "battery_action_value_on": "Valeur ON",
+          "battery_action_value_off": "Valeur OFF",
+          "battery_excluded_state": "État exclu (optionnel)",
+          "battery_default_on": "ON par défaut sans consommateur variable actif"
+        }
+      },
+      "edit_battery_pick": {
+        "title": "Sélectionner la batterie à modifier",
+        "data": {
+          "battery_id": "Batterie"
+        }
+      },
+      "edit_battery": {
+        "title": "Modifier la batterie",
+        "data": {
+          "battery_power_sensor": "Capteur de puissance",
+          "battery_action_entity_id": "Entité d'action",
+          "battery_action_value_on": "Valeur ON",
+          "battery_action_value_off": "Valeur OFF",
+          "battery_excluded_state": "État exclu",
+          "battery_default_on": "ON par défaut"
+        }
+      },
+      "remove_battery_pick": {
+        "title": "Sélectionner la batterie à supprimer",
+        "data": {
+          "battery_id": "Batterie"
+        }
+      },
+      "remove_battery_confirm": {
+        "title": "Confirmer la suppression",
+        "description": "Supprimer la batterie '{battery_id}' ?"
+      }
+    },
+    "abort": {
+      "no_consumers": "Aucun consommateur configuré.",
+      "consumer_not_found": "Consommateur introuvable.",
+      "no_batteries": "Aucune batterie configurée.",
+      "battery_not_found": "Batterie introuvable."
+    },
+    "error": {
+      "required": "Ce champ est obligatoire.",
+      "consumer_id_exists": "Un consommateur avec cet ID existe déjà.",
+      "battery_id_exists": "Une batterie avec cet ID existe déjà."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "manager_health": {
+        "name": "Santé"
+      }
+    },
+    "sensor": {
+      "manager_surplus": {
+        "name": "Surplus distribuable"
+      },
+      "manager_selected_consumers": {
+        "name": "Consommateurs sélectionnés"
+      },
+      "manager_last_decision": {
+        "name": "Dernière décision"
+      },
+      "manager_remaining_budget": {
+        "name": "Budget restant"
+      },
+      "consumer_status": {
+        "name": "Statut"
+      }
+    }
+  },
+  "issues": {
+    "missing_helper": {
+      "title": "Entité d'aide manquante",
+      "description": "L'entité '{entity_id}' ({name}) du domaine '{domain}' est manquante. Créez-la dans Paramètres → Assistants ou reconfigurez l'intégration.\n\nNote : les aides input_boolean.* et input_number.* sont auto-créées ; switch.* et number.* doivent être créées manuellement."
+    }
+  }
+}

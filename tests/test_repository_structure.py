@@ -6,7 +6,6 @@ import json
 import unittest
 from pathlib import Path
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = REPO_ROOT / "custom_components" / "solar_orchestrator" / "manifest.json"
 HACS_PATH = REPO_ROOT / "hacs.json"

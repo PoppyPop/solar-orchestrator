@@ -2,9 +2,225 @@
   "config": {
     "step": {
       "user": {
-        "title": "Solar Orchestrator",
-        "description": "Configure Solar Orchestrator."
+        "title": "Solar Orchestrator – Sources",
+      "description": "Configure power measurement sources. Enabled, Dry Run, Debug and consumer Manual Override switches are created automatically on the respective devices.",
+        "data": {
+          "name": "Manager name",
+          "production_sensor": "Production sensor",
+          "net_consumption_sensor": "Net consumption sensor (negative = export)",
+        "total_consumption_sensor": "Total consumption sensor (optional)"
+        }
+      },
+      "global_options": {
+        "title": "Solar Orchestrator – Global Options",
+        "description": "Configure arbitration timing and budget parameters.",
+        "data": {
+          "cycle_seconds": "Decision interval (s)",
+          "validation_seconds": "Activation/deactivation validation (s)",
+          "off_hysteresis_w": "OFF hysteresis (W)",
+          "battery_discharge_guard_w": "Battery discharge guard (W)",
+          "budget_reservation_mode": "Budget reservation mode",
+          "allow_multiple_consumers": "Allow multiple activations per cycle",
+          "production_disable_threshold_w": "Production disable threshold (W)"
+        }
       }
+    },
+    "abort": {
+      "single_instance_allowed": "Only one Solar Orchestrator manager is allowed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Solar Orchestrator Options",
+        "menu_options": {
+          "manager_settings": "Manager settings",
+          "consumer_menu": "Consumers",
+          "battery_menu": "Batteries"
+        }
+      },
+      "manager_settings": {
+        "title": "Manager Settings",
+        "data": {
+          "name": "Manager name",
+          "production_sensor": "Production sensor",
+          "net_consumption_sensor": "Net consumption sensor",
+          "total_consumption_sensor": "Total consumption sensor (optional)",
+          "cycle_seconds": "Decision interval (s)",
+          "validation_seconds": "Validation duration (s)",
+          "off_hysteresis_w": "OFF hysteresis (W)",
+          "battery_discharge_guard_w": "Battery discharge guard (W)",
+          "budget_reservation_mode": "Budget reservation mode",
+          "allow_multiple_consumers": "Allow multiple activations per cycle",
+          "production_disable_threshold_w": "Production disable threshold (W)"
+        }
+      },
+      "consumer_menu": {
+        "title": "Consumers",
+        "menu_options": {
+          "add_consumer": "Add consumer",
+          "edit_consumer_pick": "Edit consumer",
+          "remove_consumer_pick": "Remove consumer"
+        }
+      },
+      "add_consumer": {
+        "title": "Add Consumer",
+        "data": {
+          "consumer_id": "Consumer ID (immutable slug)",
+          "consumer_name": "Display name",
+          "priority": "Priority (higher = first)",
+          "power_sensor": "Power sensor",
+          "power_min_w": "Minimum power (W)",
+          "power_min_w_entity": "Minimum power entity (input_number.* or number.*, overrides literal)",
+          "action_entity_id": "Action entity",
+          "action_value_on": "Action ON value",
+          "action_value_off": "Action OFF value",
+          "group": "Group name (optional)",
+          "is_activable_entity": "Activability entity (optional)",
+          "variable_power": "Variable power consumer",
+          "validation_seconds": "Validation override (s, optional)",
+          "off_hysteresis_w": "Hysteresis override (W, optional)",
+          "budget_reservation_mode": "Reservation mode override (optional)"
+        }
+      },
+      "edit_consumer_pick": {
+        "title": "Select Consumer to Edit",
+        "data": {
+          "consumer_id": "Consumer"
+        }
+      },
+      "edit_consumer": {
+        "title": "Edit Consumer",
+        "data": {
+          "consumer_name": "Display name",
+          "priority": "Priority",
+          "power_sensor": "Power sensor",
+          "power_min_w": "Minimum power (W)",
+          "power_min_w_entity": "Minimum power entity",
+          "action_entity_id": "Action entity",
+          "action_value_on": "Action ON value",
+          "action_value_off": "Action OFF value",
+          "group": "Group name",
+          "is_activable_entity": "Activability entity",
+          "manual_override_entity": "Manual override helper",
+          "variable_power": "Variable power consumer",
+          "validation_seconds": "Validation override (s)",
+          "off_hysteresis_w": "Hysteresis override (W)",
+          "budget_reservation_mode": "Reservation mode override"
+        }
+      },
+      "remove_consumer_pick": {
+        "title": "Select Consumer to Remove",
+        "data": {
+          "consumer_id": "Consumer"
+        }
+      },
+      "remove_consumer_confirm": {
+        "title": "Confirm Consumer Removal",
+        "description": "Remove consumer '{consumer_id}'? Integration-created helpers will also be removed."
+      },
+      "battery_menu": {
+        "title": "Batteries",
+        "menu_options": {
+          "add_battery": "Add battery",
+          "edit_battery_pick": "Edit battery",
+          "remove_battery_pick": "Remove battery"
+        }
+      },
+      "add_battery": {
+        "title": "Add Battery",
+        "data": {
+          "battery_id": "Battery ID",
+          "battery_power_sensor": "Power sensor",
+          "battery_action_entity_id": "Action entity",
+          "battery_action_value_on": "Action ON value",
+          "battery_action_value_off": "Action OFF value",
+          "battery_excluded_state": "Excluded state (optional)",
+          "battery_default_on": "Default to ON when no variable-power consumer active"
+        }
+      },
+      "edit_battery_pick": {
+        "title": "Select Battery to Edit",
+        "data": {
+          "battery_id": "Battery"
+        }
+      },
+      "edit_battery": {
+        "title": "Edit Battery",
+        "data": {
+          "battery_power_sensor": "Power sensor",
+          "battery_action_entity_id": "Action entity",
+          "battery_action_value_on": "Action ON value",
+          "battery_action_value_off": "Action OFF value",
+          "battery_excluded_state": "Excluded state",
+          "battery_default_on": "Default to ON"
+        }
+      },
+      "remove_battery_pick": {
+        "title": "Select Battery to Remove",
+        "data": {
+          "battery_id": "Battery"
+        }
+      },
+      "remove_battery_confirm": {
+        "title": "Confirm Battery Removal",
+        "description": "Remove battery '{battery_id}'?"
+      }
+    },
+    "abort": {
+      "no_consumers": "No consumers configured.",
+      "consumer_not_found": "Consumer not found.",
+      "no_batteries": "No batteries configured.",
+      "battery_not_found": "Battery not found."
+    },
+    "error": {
+      "required": "This field is required.",
+      "consumer_id_exists": "A consumer with this ID already exists.",
+      "battery_id_exists": "A battery with this ID already exists."
+    }
+  },
+  "entity": {
+    "switch": {
+      "manager_enabled": {
+        "name": "Enabled"
+      },
+      "manager_dry_run": {
+        "name": "Dry Run"
+      },
+      "manager_debug": {
+        "name": "Debug"
+      },
+      "consumer_manual_override": {
+        "name": "Manual Override"
+      }
+    },
+    "binary_sensor": {
+      "manager_health": {
+        "name": "Health"
+      }
+    },
+    "sensor": {
+      "manager_surplus": {
+        "name": "Distributable Surplus"
+      },
+      "manager_selected_consumers": {
+        "name": "Selected Consumers"
+      },
+      "manager_last_decision": {
+        "name": "Last Decision"
+      },
+      "manager_remaining_budget": {
+        "name": "Remaining Budget"
+      },
+      "consumer_status": {
+        "name": "Status"
+      }
+    }
+  },
+  "issues": {
+    "missing_helper": {
+      "title": "Missing helper entity",
+      "description": "The helper entity '{entity_id}' ({name}) is missing. Create it in Settings → Helpers or reconfigure the integration."
     }
   }
 }
