@@ -3,7 +3,7 @@
   "domains": [
     "solar_orchestrator"
   ],
-  "homeassistant": "2024.1.0",
+  "homeassistant": "2026.11.0",
   "render_readme": true,
   "zip_release": false
 }

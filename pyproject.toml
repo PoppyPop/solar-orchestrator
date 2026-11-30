@@ -1,0 +1,15 @@
+[project]
+name = "solar-orchestrator"
+version = "0.1.0"
+description = "Home Assistant custom integration for solar orchestration."
+requires-python = ">=3.14.2"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "homeassistant>=2026.11.3",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+target-version = "py314"

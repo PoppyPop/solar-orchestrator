@@ -1,0 +1,142 @@
+# Squelette de configuration pour l'orchestrateur solaire
+# Les valeurs de power_min_w peuvent être:
+#   - un entier: 2400
+#   - une entité HA: sensor.piscine_boost_min_power
+#
+# Les actions utilisent un bloc action séparé pour distinguer la commande de l'état.
+# Le type d'action est déduit automatiquement depuis le préfixe de entity_id (switch., select., input_number., script.).
+# `is_activable_entity` est optionnel: si absent, la valeur par défaut est true.
+# `state_entity` n'est plus nécessaire dans le schéma, car l'état est déduit depuis l'action ciblée.
+#
+# Paramètres globaux optionnels avec valeurs possibles et défauts:
+#   budget_reservation_mode: "max" (défaut) | "min"
+#     - "max": réserve max(power_min_w, puissance mesurée) pour prioriser la sécurité/puissance max
+#     - "min": réserve min(power_min_w, puissance mesurée) pour prioriser la consommation minimale
+#   allow_multiple_consumers: false (défaut) | true
+#     - false: au plus 1 nouvelle activation par cycle
+#     - true: plusieurs nouvelles activations possibles dans le même cycle
+#   production_disable_threshold_w: 50 (défaut)
+#     - si sensor.production < ce seuil, l'orchestrateur n'active rien et force OFF les consommateurs pilotés
+#
+# Champs consumer optionnels et valeurs par défaut:
+#   is_activable_entity: défaut implicite true
+#   manual_override_entity: défaut input_boolean.<id>_manual_override
+#     - si cet input_boolean existe et vaut "on" pendant que le consumer est actif,
+#       l'orchestrateur ne le désactive pas (y compris via production guard).
+#   variable_power: défaut false
+#   validation_seconds: défaut global.validation_seconds
+#   off_hysteresis_w: défaut global.off_hysteresis_w
+#   budget_reservation_mode: défaut global.budget_reservation_mode ("max")
+#   validation_seconds est utilisé pour l'activation ET la désactivation par handover
+#
+# Champs battery optionnels:
+#   excluded_state: si l'état actuel de l'action correspond à cette valeur,
+#     l'orchestrateur ne modifie pas la batterie et laisse le contrôle externe la gérer.
+
+version: 2
+
+global:
+  cycle_seconds: 30
+  enabled_entity: input_boolean.solar_orchestrator_enabled
+  dry_run_entity: input_boolean.solar_orchestrator_dry_run
+  debug_entity: input_boolean.solar_orchestrator_debug
+  validation_seconds: 300
+  off_hysteresis_w: 400
+  battery_discharge_guard_w: 200
+  budget_reservation_mode: max
+  allow_multiple_consumers: false
+  production_disable_threshold_w: 50
+
+consumers:
+  # Exemple complet (toutes les clés possibles):
+  # - id: exemple_consumer
+  #   name: Exemple Consumer
+  #   priority: 10
+  #   power_sensor: sensor.exemple_power
+  #   power_min_w: 1200
+  #   group: piscine
+  #   is_activable_entity: input_boolean.exemple_activable
+  #   action:
+  #     entity_id: switch.exemple
+  #     value_on: "on"
+  #     value_off: "off"
+  #   variable_power: false
+  #   validation_seconds: 300
+  #   off_hysteresis_w: 200
+  #   budget_reservation_mode: max
+
+  - id: ve_borne
+    name: Voiture électrique BORNE
+    priority: 100
+    power_sensor: sensor.shelly_ve_rest_phase_b
+    power_min_w: 1400
+    is_activable_entity: binary_sensor.borne_can_charge
+    action:
+      entity_id: input_number.borne_autorized_power
+      value_on: 4800
+      value_off: 0
+    variable_power: true
+
+  - id: ve_greenup
+    name: Voiture électrique GreenUP
+    priority: 100
+    power_sensor: sensor.shelly_ve_rest_phase_c
+    power_min_w: 2150
+    is_activable_entity: binary_sensor.greenup_can_charge
+    action:
+      entity_id: switch.sonoff_ve_relay
+      value_on: "on"
+      value_off: "off"
+
+  - id: piscine_boost
+    name: Piscine Boost
+    priority: 90
+    power_sensor: sensor.piscine_power
+    group: Piscine
+    is_activable_entity: binary_sensor.filtration_solaire_boost
+    power_min_w: input_number.conso_pompe_piscine
+    action:
+      entity_id: select.piscine_mode
+      value_on: "Boost"
+      value_off: "Silence"
+
+  - id: chauffe_eau
+    name: Chauffe-eau
+    priority: 50
+    power_sensor: sensor.chauffe_eau_power
+    power_min_w: 2400
+    action:
+      entity_id: switch.chauffe_eau
+      value_on: "on"
+      value_off: "off"
+
+  - id: piscine_eco
+    name: Piscine Eco
+    priority: 20
+    power_sensor: sensor.piscine_power
+    group: Piscine
+    is_activable_entity: binary_sensor.filtration_solaire_eco
+    power_min_w: input_number.conso_pompe_piscine_eco
+    action:
+      entity_id: select.piscine_mode
+      value_on: "Eco"
+      value_off: "Silence"
+
+battery:
+  - id: batterie_principale
+    power_sensor: sensor.zendure_manager_power
+    excluded_state: "manual"
+    action:
+      entity_id: select.zendure_manager_operation
+      value_on: "smart"
+      value_off: "smart_charging"
+    default_on: true
+
+notes:
+  - "power_min_w accepte soit une valeur numerique (ex: 2400), soit le nom d'une entite HA qui retourne une valeur en W."
+  - "Le bloc action est la partie commande; le type d'action est deduit depuis le prefixe de entity_id et l'etat est determine depuis la cible de commande et le contexte metier."
+  - "is_activable_entity est facultatif: absent => true."
+  - "manual_override_entity est facultatif: absent => input_boolean.<id>_manual_override. Si l'entite n'existe pas, elle est ignoree. Si ON et consumer deja actif, l'orchestrateur ne force pas OFF."
+  - "Pour les charges variables, l'autoregulation locale doit gerer la puissance fine; l'orchestrateur ne fait que la validation d'activation/désactivation."
+  - "La batterie est traitee separement du bloc consumers et ajuste uniquement apres la decision sur les charges."
+  - "Si l'etat actuel de la batterie correspond a excluded_state, l'orchestrateur n'envoie aucune commande."
