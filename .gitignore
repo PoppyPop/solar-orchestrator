@@ -19,6 +19,8 @@ htmlcov/
 # Home Assistant local runtime files
 .storage/
 home-assistant.log
+config/
+
 
 # Editors and OS artifacts
 .idea/

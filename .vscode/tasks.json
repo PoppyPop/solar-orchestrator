@@ -2,6 +2,32 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Home Assistant: prepare test configuration",
+      "type": "shell",
+      "command": "mkdir -p config && ln -sfn ../custom_components config/custom_components",
+      "problemMatcher": []
+    },
+    {
+      "label": "Home Assistant: check test configuration",
+      "type": "shell",
+      "command": "uv run hass -c config --script check_config",
+      "dependsOn": "Home Assistant: prepare test configuration",
+      "problemMatcher": [],
+      "group": "build"
+    },
+    {
+      "label": "Home Assistant: launch for testing",
+      "type": "shell",
+      "command": "uv run hass -c config --debug --open-ui",
+      "dependsOn": "Home Assistant: prepare test configuration",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      }
+    },
+    {
       "label": "Test: repository unittest suite",
       "type": "shell",
       "command": "uv run python -m unittest discover -s tests -p \"test_*.py\"",
