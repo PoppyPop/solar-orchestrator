@@ -362,6 +362,38 @@ def _normalize_battery(data: dict) -> dict:
     return out
 
 
+def _validate_source_fields(data: dict[str, Any]) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not data.get(CONF_PRODUCTION_SENSOR):
+        errors[CONF_PRODUCTION_SENSOR] = "required"
+    elif not data.get(CONF_NET_CONSUMPTION_SENSOR):
+        errors[CONF_NET_CONSUMPTION_SENSOR] = "required"
+    return errors
+
+
+def _normalize_global_options(data: dict[str, Any]) -> dict[str, Any]:
+    """Coerce numeric global options returned by selectors."""
+    out = dict(data)
+    numeric_defaults = (
+        (CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS, int),
+        (CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS, float),
+        (CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W, float),
+        (
+            CONF_BATTERY_DISCHARGE_GUARD_W,
+            DEFAULT_BATTERY_DISCHARGE_GUARD_W,
+            float,
+        ),
+        (
+            CONF_PRODUCTION_DISABLE_THRESHOLD_W,
+            DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W,
+            float,
+        ),
+    )
+    for key, default, converter in numeric_defaults:
+        out[key] = converter(out.get(key, default))
+    return out
+
+
 # ── Config flow ────────────────────────────────────────────────────────────
 
 
@@ -392,10 +424,7 @@ class SolarOrchestratorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            if not user_input.get(CONF_PRODUCTION_SENSOR):
-                errors[CONF_PRODUCTION_SENSOR] = "required"
-            elif not user_input.get(CONF_NET_CONSUMPTION_SENSOR):
-                errors[CONF_NET_CONSUMPTION_SENSOR] = "required"
+            errors = _validate_source_fields(user_input)
             if not errors:
                 self._manager_data = dict(user_input)
                 return await self.async_step_global_options()
@@ -412,27 +441,7 @@ class SolarOrchestratorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Step 2: Global arbitration options."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            # Coerce numeric values from selectors (may be returned as float)
-            user_input[CONF_CYCLE_SECONDS] = int(
-                user_input.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS)
-            )
-            user_input[CONF_VALIDATION_SECONDS] = float(
-                user_input.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS)
-            )
-            user_input[CONF_OFF_HYSTERESIS_W] = float(
-                user_input.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W)
-            )
-            user_input[CONF_BATTERY_DISCHARGE_GUARD_W] = float(
-                user_input.get(
-                    CONF_BATTERY_DISCHARGE_GUARD_W, DEFAULT_BATTERY_DISCHARGE_GUARD_W
-                )
-            )
-            user_input[CONF_PRODUCTION_DISABLE_THRESHOLD_W] = float(
-                user_input.get(
-                    CONF_PRODUCTION_DISABLE_THRESHOLD_W,
-                    DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W,
-                )
-            )
+            user_input = _normalize_global_options(user_input)
 
             manager_name = self._manager_data.pop(
                 CONF_MANAGER_NAME, DEFAULT_MANAGER_NAME
@@ -489,32 +498,9 @@ class SolarOrchestratorOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            if not user_input.get(CONF_PRODUCTION_SENSOR):
-                errors[CONF_PRODUCTION_SENSOR] = "required"
-            elif not user_input.get(CONF_NET_CONSUMPTION_SENSOR):
-                errors[CONF_NET_CONSUMPTION_SENSOR] = "required"
+            errors = _validate_source_fields(user_input)
             if not errors:
-                user_input[CONF_CYCLE_SECONDS] = int(
-                    user_input.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS)
-                )
-                user_input[CONF_VALIDATION_SECONDS] = float(
-                    user_input.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS)
-                )
-                user_input[CONF_OFF_HYSTERESIS_W] = float(
-                    user_input.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W)
-                )
-                user_input[CONF_BATTERY_DISCHARGE_GUARD_W] = float(
-                    user_input.get(
-                        CONF_BATTERY_DISCHARGE_GUARD_W,
-                        DEFAULT_BATTERY_DISCHARGE_GUARD_W,
-                    )
-                )
-                user_input[CONF_PRODUCTION_DISABLE_THRESHOLD_W] = float(
-                    user_input.get(
-                        CONF_PRODUCTION_DISABLE_THRESHOLD_W,
-                        DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W,
-                    )
-                )
+                user_input = _normalize_global_options(user_input)
                 new_opts = {**opts, **user_input}
                 return self.async_create_entry(data=new_opts)
 

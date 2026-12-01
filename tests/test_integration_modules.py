@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import importlib
 import sys
 import unittest
-import importlib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from homeassistant.helpers.entity import EntityCategory
+
 integration = importlib.import_module("custom_components.solar_orchestrator")
 from custom_components.solar_orchestrator.binary_sensor import (
     ManagerHealthBinarySensor,
+)
+from custom_components.solar_orchestrator.binary_sensor import (
     async_setup_entry as binary_setup_entry,
 )
 from custom_components.solar_orchestrator.const import (
@@ -46,6 +50,8 @@ from custom_components.solar_orchestrator.sensor import (
     ManagerRemainingBudgetSensor,
     ManagerSelectedConsumersSensor,
     ManagerSurplusSensor,
+)
+from custom_components.solar_orchestrator.sensor import (
     async_setup_entry as sensor_setup_entry,
 )
 from custom_components.solar_orchestrator.switch import (
@@ -53,6 +59,8 @@ from custom_components.solar_orchestrator.switch import (
     ManagerDebugSwitch,
     ManagerDryRunSwitch,
     ManagerEnabledSwitch,
+)
+from custom_components.solar_orchestrator.switch import (
     async_setup_entry as switch_setup_entry,
 )
 
@@ -409,6 +417,10 @@ class TestEntitiesAndPlatforms(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(enabled.is_on)
         self.assertFalse(dry.is_on)
         self.assertFalse(debug.is_on)
+        self.assertEqual(dry.entity_category, EntityCategory.DIAGNOSTIC)
+        self.assertEqual(debug.entity_category, EntityCategory.DIAGNOSTIC)
+        self.assertFalse(dry.entity_registry_enabled_default)
+        self.assertFalse(debug.entity_registry_enabled_default)
         self.assertTrue(manual.is_on)
         await enabled.async_turn_off()
         await dry.async_turn_on()

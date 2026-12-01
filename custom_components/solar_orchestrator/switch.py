@@ -20,6 +20,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
@@ -88,11 +89,24 @@ class _SolarSwitch(SolarOrchestratorEntity, SwitchEntity):
 # ── Manager switches ───────────────────────────────────────────────────────
 
 
-class ManagerEnabledSwitch(_SolarSwitch):
+class _ManagerToggleSwitch(_SolarSwitch):
+    """Manager switch shared by enabled, dry-run, and debug toggles."""
+
+    _toggle_key: str
+
+    def _coordinator_get(self) -> bool:
+        return self.coordinator.get_toggle(self._toggle_key)
+
+    async def _coordinator_set(self, value: bool) -> None:
+        await self.coordinator.async_set_toggle(self._toggle_key, value)
+
+
+class ManagerEnabledSwitch(_ManagerToggleSwitch):
     """Global orchestrator enable toggle."""
 
     _attr_translation_key = "manager_enabled"
     _attr_icon = "mdi:power"
+    _toggle_key = "enabled"
 
     def __init__(self, coordinator: SolarOrchestratorCoordinator, entry: ConfigEntry) -> None:
         super().__init__(
@@ -101,18 +115,15 @@ class ManagerEnabledSwitch(_SolarSwitch):
             device_info=DeviceInfo(identifiers={(DOMAIN, "manager")}),
         )
 
-    def _coordinator_get(self) -> bool:
-        return self.coordinator.get_toggle("enabled")
 
-    async def _coordinator_set(self, value: bool) -> None:
-        await self.coordinator.async_set_toggle("enabled", value)
-
-
-class ManagerDryRunSwitch(_SolarSwitch):
+class ManagerDryRunSwitch(_ManagerToggleSwitch):
     """Dry-run mode: runs the full decision cycle but sends no service calls."""
 
     _attr_translation_key = "manager_dry_run"
     _attr_icon = "mdi:test-tube"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _toggle_key = "dry_run"
 
     def __init__(self, coordinator: SolarOrchestratorCoordinator, entry: ConfigEntry) -> None:
         super().__init__(
@@ -121,18 +132,15 @@ class ManagerDryRunSwitch(_SolarSwitch):
             device_info=DeviceInfo(identifiers={(DOMAIN, "manager")}),
         )
 
-    def _coordinator_get(self) -> bool:
-        return self.coordinator.get_toggle("dry_run")
 
-    async def _coordinator_set(self, value: bool) -> None:
-        await self.coordinator.async_set_toggle("dry_run", value)
-
-
-class ManagerDebugSwitch(_SolarSwitch):
+class ManagerDebugSwitch(_ManagerToggleSwitch):
     """Debug logging toggle."""
 
     _attr_translation_key = "manager_debug"
     _attr_icon = "mdi:bug"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _toggle_key = "debug"
 
     def __init__(self, coordinator: SolarOrchestratorCoordinator, entry: ConfigEntry) -> None:
         super().__init__(
@@ -140,12 +148,6 @@ class ManagerDebugSwitch(_SolarSwitch):
             unique_id=f"{entry.entry_id}:manager:{ENTITY_MANAGER_DEBUG}",
             device_info=DeviceInfo(identifiers={(DOMAIN, "manager")}),
         )
-
-    def _coordinator_get(self) -> bool:
-        return self.coordinator.get_toggle("debug")
-
-    async def _coordinator_set(self, value: bool) -> None:
-        await self.coordinator.async_set_toggle("debug", value)
 
 
 # ── Consumer switch ────────────────────────────────────────────────────────

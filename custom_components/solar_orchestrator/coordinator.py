@@ -67,7 +67,13 @@ from .const import (
     STORAGE_VERSION,
     SUPPORTED_ACTION_DOMAINS,
 )
-from .decision_engine import compute_surplus, parse_bool_like, run_decision
+from .decision_engine import (
+    compute_surplus,
+    is_on,
+    parse_bool_like,
+    resolve_power,
+    run_decision,
+)
 from .models import (
     ActionConfig,
     BatteryConfig,
@@ -83,58 +89,70 @@ _LOGGER = logging.getLogger(__name__)
 _UNAVAIL_STATES = frozenset({STATE_UNAVAILABLE, STATE_UNKNOWN, None})
 
 
+def _float_or_original(value: float | str, default: float) -> float | str:
+    """Coerce numeric strings while preserving entity IDs."""
+    if not isinstance(value, str):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def _build_consumer_config(raw: dict[str, Any]) -> ConsumerConfig:
+    raw_power_min = raw.get(CONF_POWER_MIN_W_ENTITY) or raw.get(
+        CONF_POWER_MIN_W, 0
+    )
+    return ConsumerConfig(
+        consumer_id=raw[CONF_CONSUMER_ID],
+        name=raw.get(CONF_CONSUMER_NAME, raw[CONF_CONSUMER_ID]),
+        priority=raw.get(CONF_PRIORITY, 50),
+        power_sensor=raw[CONF_POWER_SENSOR],
+        power_min_w=_float_or_original(raw_power_min, 0),
+        action=ActionConfig(
+            entity_id=raw[CONF_ACTION_ENTITY_ID],
+            value_on=raw[CONF_ACTION_VALUE_ON],
+            value_off=raw[CONF_ACTION_VALUE_OFF],
+        ),
+        group=raw.get(CONF_GROUP) or None,
+        is_activable_entity=raw.get(CONF_IS_ACTIVABLE_ENTITY) or None,
+        variable_power=bool(raw.get(CONF_VARIABLE_POWER, False)),
+        validation_seconds=raw.get(CONF_VALIDATION_SECONDS),
+        off_hysteresis_w=raw.get(CONF_OFF_HYSTERESIS_W),
+        budget_reservation_mode=raw.get(CONF_BUDGET_RESERVATION_MODE) or None,
+    )
+
+
+def _build_battery_config(raw: dict[str, Any]) -> BatteryConfig:
+    return BatteryConfig(
+        battery_id=raw[CONF_BATTERY_ID],
+        power_sensor=raw[CONF_BATTERY_POWER_SENSOR],
+        action=ActionConfig(
+            entity_id=raw[CONF_BATTERY_ACTION_ENTITY_ID],
+            value_on=raw[CONF_BATTERY_ACTION_VALUE_ON],
+            value_off=raw[CONF_BATTERY_ACTION_VALUE_OFF],
+        ),
+        excluded_state=raw.get(CONF_BATTERY_EXCLUDED_STATE) or None,
+        default_on=bool(raw.get(CONF_BATTERY_DEFAULT_ON, True)),
+    )
+
+
 def build_manager_config(entry: ConfigEntry) -> ManagerConfig:
     """Build a ManagerConfig snapshot from the config entry."""
     data = entry.data
     opts = entry.options
 
-    consumers: list[ConsumerConfig] = []
-    for c in opts.get(CONF_CONSUMERS, []):
-        raw_power_min = c.get(CONF_POWER_MIN_W_ENTITY) or c.get(CONF_POWER_MIN_W, 0)
-        try:
-            if isinstance(raw_power_min, str):
-                raw_power_min = float(raw_power_min)
-        except ValueError, TypeError:
-            pass
-
-        action = ActionConfig(
-            entity_id=c[CONF_ACTION_ENTITY_ID],
-            value_on=c[CONF_ACTION_VALUE_ON],
-            value_off=c[CONF_ACTION_VALUE_OFF],
-        )
-        consumers.append(
-            ConsumerConfig(
-                consumer_id=c[CONF_CONSUMER_ID],
-                name=c.get(CONF_CONSUMER_NAME, c[CONF_CONSUMER_ID]),
-                priority=c.get(CONF_PRIORITY, 50),
-                power_sensor=c[CONF_POWER_SENSOR],
-                power_min_w=raw_power_min,
-                action=action,
-                group=c.get(CONF_GROUP) or None,
-                is_activable_entity=c.get(CONF_IS_ACTIVABLE_ENTITY) or None,
-                variable_power=bool(c.get(CONF_VARIABLE_POWER, False)),
-                validation_seconds=c.get(CONF_VALIDATION_SECONDS),
-                off_hysteresis_w=c.get(CONF_OFF_HYSTERESIS_W),
-                budget_reservation_mode=c.get(CONF_BUDGET_RESERVATION_MODE) or None,
-            )
-        )
-
-    batteries: list[BatteryConfig] = []
-    for b in opts.get(CONF_BATTERIES, []):
-        bat_action = ActionConfig(
-            entity_id=b[CONF_BATTERY_ACTION_ENTITY_ID],
-            value_on=b[CONF_BATTERY_ACTION_VALUE_ON],
-            value_off=b[CONF_BATTERY_ACTION_VALUE_OFF],
-        )
-        batteries.append(
-            BatteryConfig(
-                battery_id=b[CONF_BATTERY_ID],
-                power_sensor=b[CONF_BATTERY_POWER_SENSOR],
-                action=bat_action,
-                excluded_state=b.get(CONF_BATTERY_EXCLUDED_STATE) or None,
-                default_on=bool(b.get(CONF_BATTERY_DEFAULT_ON, True)),
-            )
-        )
+    consumers = [
+        _build_consumer_config(raw)
+        for raw in opts.get(CONF_CONSUMERS, [])
+    ]
+    batteries = [
+        _build_battery_config(raw)
+        for raw in opts.get(CONF_BATTERIES, [])
+    ]
 
     return ManagerConfig(
         name=data.get(CONF_MANAGER_NAME, "Solar Orchestrator"),
@@ -254,6 +272,11 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
         self._toggles[key] = value
         await self._async_save_state()
         await self.async_refresh()
+        if key == "debug":
+            _LOGGER.info(
+                "[SolarOrch] debug logging %s",
+                "enabled" if value else "disabled",
+            )
 
     def get_manual_override(self, consumer_id: str) -> bool:
         """Return the current manual-override state for a consumer."""
@@ -369,6 +392,8 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
                 is_dry_run=self.get_toggle("dry_run"),
                 manual_overrides=dict(self._toggles.get("manual_overrides", {})),
             )
+            if self.get_toggle("debug"):
+                self._log_debug_output(output, states)
             self._timer_state = output.next_timer_state
             await self._async_save_state()
             await self._async_apply_actions(output, states)
@@ -391,6 +416,97 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
             except ValueError, TypeError:
                 pass
         return base
+
+    def _log_debug_output(
+            self,
+            output: DecisionOutput,
+            states: dict[str, str | None],
+    ) -> None:
+            """Log an arbitration cycle in the same style as the original Pyscript."""
+            if output.coordinator_error:
+                _LOGGER.warning(
+                    "[SolarOrch] %s",
+                    "net_consumption unavailable, skipping cycle",
+                )
+
+            if output.is_production_guard:
+                _LOGGER.info("[SolarOrch] production guard")
+
+            _LOGGER.info(
+                "[SolarOrch] surplus=%sW dry=%s budget_mode=%s "
+                "allow_multiple=%s remaining=%sW",
+                round(output.surplus_w, 1),
+                output.is_dry_run,
+                self.config.budget_reservation_mode,
+                self.config.allow_multiple_consumers,
+                round(output.remaining_budget_w, 1),
+            )
+
+            for decision in output.consumer_decisions:
+                consumer = next(
+                    (
+                        c
+                        for c in self.config.consumers
+                        if c.consumer_id == decision.consumer_id
+                    ),
+                    None,
+                )
+                measured = None
+                if consumer is not None and consumer.power_sensor:
+                    measured = resolve_power(consumer.power_sensor, states)
+                detail = ""
+                if decision.remaining_seconds is not None:
+                    detail = f", remaining={int(max(0, decision.remaining_seconds))}s"
+                if decision.reason_detail:
+                    detail += f", reason_detail={decision.reason_detail}"
+                _LOGGER.info(
+                    "[SolarOrch] %s: status=%s desired=%s measured=%sW action=%s%s",
+                    decision.consumer_id,
+                    decision.status,
+                    "ON" if decision.desired_on else "OFF",
+                    round(measured, 1) if measured is not None else "unavailable",
+                    decision.action_target or "none",
+                    detail,
+                )
+
+            for battery in self.config.batteries:
+                desired = output.battery_desired_on.get(battery.battery_id)
+                if desired is None:
+                    continue
+                current = is_on(battery.action, states)
+                target_value = (
+                    battery.action.value_on if desired else battery.action.value_off
+                )
+                _LOGGER.info(
+                    "[SolarOrch] battery %s: current=%s target=%s "
+                    "action=%s value=%s",
+                    battery.battery_id,
+                    current,
+                    desired,
+                    battery.action.entity_id,
+                    target_value,
+                )
+
+            if output.action_plan or output.battery_action_plan:
+                for consumer_id, turn_on in output.action_plan:
+                    _LOGGER.info(
+                        "[SolarOrch] %s -> %s",
+                        consumer_id,
+                        "ON" if turn_on else "OFF",
+                    )
+                for battery_id, turn_on in output.battery_action_plan:
+                    _LOGGER.info(
+                        "[SolarOrch] battery %s -> %s",
+                        battery_id,
+                        "ON" if turn_on else "OFF",
+                    )
+            else:
+                _LOGGER.info("[SolarOrch] no state changes")
+
+            _LOGGER.info(
+                "[SolarOrch] selected=%s",
+                ",".join(output.selected_consumer_ids) or "none",
+            )
 
     async def _async_apply_actions(
         self,
