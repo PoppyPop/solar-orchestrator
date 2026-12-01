@@ -12,6 +12,7 @@ Run the checks through the managed environment:
 
 ```bash
 uv run python -m unittest discover -s tests -p "test_*.py"
+uv run python -m coverage run --source=custom_components/solar_orchestrator -m unittest discover -s tests -p "test_*.py" && uv run python -m coverage report -m
 uv run ruff check .
 ```
 

@@ -41,7 +41,6 @@ from .const import (
     CONF_PRIORITY,
     CONF_PRODUCTION_DISABLE_THRESHOLD_W,
     CONF_PRODUCTION_SENSOR,
-    CONF_TOTAL_CONSUMPTION_SENSOR,
     CONF_VALIDATION_SECONDS,
     CONF_VARIABLE_POWER,
     DEFAULT_ALLOW_MULTIPLE_CONSUMERS,
@@ -69,7 +68,16 @@ def _entity_selector(domain: str | None = None) -> selector.EntitySelector:
 def _power_sensor_selector() -> selector.EntitySelector:
     """Sensor entity filtered to device_class=power (W, kW, mW …)."""
     return selector.EntitySelector(
-        selector.EntitySelectorConfig(domain="sensor", device_class="power")
+        selector.EntitySelectorConfig(
+            filter=[
+                selector.EntityWithDeviceFilterSelectorConfig(
+                    domain="sensor", device_class="power"
+                ),
+                selector.EntityWithDeviceFilterSelectorConfig(
+                    domain="input_number", device_class="power"
+                ),
+            ]
+        )
     )
 
 
@@ -93,6 +101,7 @@ def _action_entity_selector() -> selector.EntitySelector:
                 selector.EntityWithDeviceFilterSelectorConfig(domain="switch"),
                 selector.EntityWithDeviceFilterSelectorConfig(domain="select"),
                 selector.EntityWithDeviceFilterSelectorConfig(domain="input_number"),
+                selector.EntityWithDeviceFilterSelectorConfig(domain="input_boolean"),
                 selector.EntityWithDeviceFilterSelectorConfig(domain="script"),
             ]
         )
@@ -132,69 +141,177 @@ def _number_selector(
 
 def _select_selector(options: list[str]) -> selector.SelectSelector:
     return selector.SelectSelector(
-        selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
+        selector.SelectSelectorConfig(
+            options=options, mode=selector.SelectSelectorMode.DROPDOWN
+        )
     )
+
+
+def _opt_entity(key: str, defaults: dict) -> vol.Optional:
+    """Return vol.Optional for an entity selector field.
+
+    Sets ``default`` only when an existing entity ID is already configured.
+    An empty default (`""`) causes EntitySelector to raise "not a valid entity
+    ID", so we omit it entirely when there is no prior value — letting the
+    field submit nothing (key absent) rather than an empty string.
+    """
+    value = defaults.get(key)
+    if value and isinstance(value, str):
+        return vol.Optional(key, default=value)
+    return vol.Optional(key)
 
 
 # ── Schema builders ────────────────────────────────────────────────────────
 
 
 def _manager_sources_schema(defaults: dict) -> vol.Schema:
-    return vol.Schema({
-        vol.Required(CONF_MANAGER_NAME, default=defaults.get(CONF_MANAGER_NAME, DEFAULT_MANAGER_NAME)): selector.TextSelector(),
-        vol.Required(CONF_PRODUCTION_SENSOR, default=defaults.get(CONF_PRODUCTION_SENSOR, "")): _power_sensor_selector(),
-        vol.Required(CONF_NET_CONSUMPTION_SENSOR, default=defaults.get(CONF_NET_CONSUMPTION_SENSOR, "")): _power_sensor_selector(),
-        vol.Optional(CONF_TOTAL_CONSUMPTION_SENSOR, default=defaults.get(CONF_TOTAL_CONSUMPTION_SENSOR, "")): _power_sensor_selector(),
-    })
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_MANAGER_NAME,
+                default=defaults.get(CONF_MANAGER_NAME, DEFAULT_MANAGER_NAME),
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_PRODUCTION_SENSOR,
+                default=defaults.get(CONF_PRODUCTION_SENSOR, ""),
+            ): _power_sensor_selector(),
+            vol.Required(
+                CONF_NET_CONSUMPTION_SENSOR,
+                default=defaults.get(CONF_NET_CONSUMPTION_SENSOR, ""),
+            ): _power_sensor_selector(),
+        }
+    )
 
 
 def _global_options_schema(defaults: dict) -> vol.Schema:
-    return vol.Schema({
-        vol.Required(CONF_CYCLE_SECONDS, default=defaults.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS)): _number_selector(5, 3600, "s"),
-        vol.Required(CONF_VALIDATION_SECONDS, default=defaults.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS)): _number_selector(0, 86400, "s"),
-        vol.Required(CONF_OFF_HYSTERESIS_W, default=defaults.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W)): _number_selector(0, 10000, "W"),
-        vol.Required(CONF_BATTERY_DISCHARGE_GUARD_W, default=defaults.get(CONF_BATTERY_DISCHARGE_GUARD_W, DEFAULT_BATTERY_DISCHARGE_GUARD_W)): _number_selector(0, 10000, "W"),
-        vol.Required(CONF_BUDGET_RESERVATION_MODE, default=defaults.get(CONF_BUDGET_RESERVATION_MODE, DEFAULT_BUDGET_RESERVATION_MODE)): _select_selector(BUDGET_MODES),
-        vol.Required(CONF_ALLOW_MULTIPLE_CONSUMERS, default=defaults.get(CONF_ALLOW_MULTIPLE_CONSUMERS, DEFAULT_ALLOW_MULTIPLE_CONSUMERS)): selector.BooleanSelector(),
-        vol.Required(CONF_PRODUCTION_DISABLE_THRESHOLD_W, default=defaults.get(CONF_PRODUCTION_DISABLE_THRESHOLD_W, DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W)): _number_selector(0, 10000, "W"),
-    })
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_CYCLE_SECONDS,
+                default=defaults.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS),
+            ): _number_selector(5, 3600, "s"),
+            vol.Required(
+                CONF_VALIDATION_SECONDS,
+                default=defaults.get(
+                    CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS
+                ),
+            ): _number_selector(0, 86400, "s"),
+            vol.Required(
+                CONF_OFF_HYSTERESIS_W,
+                default=defaults.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W),
+            ): _number_selector(0, 10000, "W"),
+            vol.Required(
+                CONF_BATTERY_DISCHARGE_GUARD_W,
+                default=defaults.get(
+                    CONF_BATTERY_DISCHARGE_GUARD_W, DEFAULT_BATTERY_DISCHARGE_GUARD_W
+                ),
+            ): _number_selector(0, 10000, "W"),
+            vol.Required(
+                CONF_BUDGET_RESERVATION_MODE,
+                default=defaults.get(
+                    CONF_BUDGET_RESERVATION_MODE, DEFAULT_BUDGET_RESERVATION_MODE
+                ),
+            ): _select_selector(BUDGET_MODES),
+            vol.Required(
+                CONF_ALLOW_MULTIPLE_CONSUMERS,
+                default=defaults.get(
+                    CONF_ALLOW_MULTIPLE_CONSUMERS, DEFAULT_ALLOW_MULTIPLE_CONSUMERS
+                ),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_PRODUCTION_DISABLE_THRESHOLD_W,
+                default=defaults.get(
+                    CONF_PRODUCTION_DISABLE_THRESHOLD_W,
+                    DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W,
+                ),
+            ): _number_selector(0, 10000, "W"),
+        }
+    )
 
 
 def _consumer_schema(defaults: dict, is_new: bool = True) -> vol.Schema:
     schema: dict = {}
     if is_new:
-        schema[vol.Required(CONF_CONSUMER_ID, default=defaults.get(CONF_CONSUMER_ID, ""))] = selector.TextSelector()
-    schema.update({
-        vol.Required(CONF_CONSUMER_NAME, default=defaults.get(CONF_CONSUMER_NAME, "")): selector.TextSelector(),
-        vol.Required(CONF_PRIORITY, default=defaults.get(CONF_PRIORITY, DEFAULT_PRIORITY)): _number_selector(0, 1000),
-        vol.Required(CONF_POWER_SENSOR, default=defaults.get(CONF_POWER_SENSOR, "")): _power_sensor_selector(),
-        vol.Optional(CONF_POWER_MIN_W, default=defaults.get(CONF_POWER_MIN_W, 0)): _number_selector(0, 100000, "W"),
-        vol.Optional(CONF_POWER_MIN_W_ENTITY, default=defaults.get(CONF_POWER_MIN_W_ENTITY, "")): _power_min_entity_selector(),
-        vol.Required(CONF_ACTION_ENTITY_ID, default=defaults.get(CONF_ACTION_ENTITY_ID, "")): _action_entity_selector(),
-        vol.Required(CONF_ACTION_VALUE_ON, default=defaults.get(CONF_ACTION_VALUE_ON, "on")): selector.TextSelector(),
-        vol.Required(CONF_ACTION_VALUE_OFF, default=defaults.get(CONF_ACTION_VALUE_OFF, "off")): selector.TextSelector(),
-        vol.Optional(CONF_GROUP, default=defaults.get(CONF_GROUP, "")): selector.TextSelector(),
-        vol.Optional(CONF_IS_ACTIVABLE_ENTITY, default=defaults.get(CONF_IS_ACTIVABLE_ENTITY, "")): _activability_entity_selector(),
-        vol.Required(CONF_VARIABLE_POWER, default=defaults.get(CONF_VARIABLE_POWER, False)): selector.BooleanSelector(),
-        vol.Optional(CONF_VALIDATION_SECONDS): _number_selector(0, 86400, "s"),
-        vol.Optional(CONF_OFF_HYSTERESIS_W): _number_selector(0, 10000, "W"),
-        vol.Optional(CONF_BUDGET_RESERVATION_MODE, default=defaults.get(CONF_BUDGET_RESERVATION_MODE, "")): _select_selector(["", *BUDGET_MODES]),
-    })
+        schema[
+            vol.Required(CONF_CONSUMER_ID, default=defaults.get(CONF_CONSUMER_ID, ""))
+        ] = selector.TextSelector()
+    schema.update(
+        {
+            vol.Required(
+                CONF_CONSUMER_NAME, default=defaults.get(CONF_CONSUMER_NAME, "")
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_PRIORITY, default=defaults.get(CONF_PRIORITY, DEFAULT_PRIORITY)
+            ): _number_selector(0, 1000),
+            vol.Required(
+                CONF_POWER_SENSOR, default=defaults.get(CONF_POWER_SENSOR, "")
+            ): _power_sensor_selector(),
+            vol.Optional(
+                CONF_POWER_MIN_W, default=defaults.get(CONF_POWER_MIN_W, 0)
+            ): _number_selector(0, 100000, "W"),
+            _opt_entity(CONF_POWER_MIN_W_ENTITY, defaults): _power_min_entity_selector(),
+            vol.Required(
+                CONF_ACTION_ENTITY_ID, default=defaults.get(CONF_ACTION_ENTITY_ID, "")
+            ): _action_entity_selector(),
+            vol.Required(
+                CONF_ACTION_VALUE_ON, default=defaults.get(CONF_ACTION_VALUE_ON, "on")
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_ACTION_VALUE_OFF,
+                default=defaults.get(CONF_ACTION_VALUE_OFF, "off"),
+            ): selector.TextSelector(),
+            vol.Optional(
+                CONF_GROUP, default=defaults.get(CONF_GROUP, "")
+            ): selector.TextSelector(),
+            _opt_entity(CONF_IS_ACTIVABLE_ENTITY, defaults): _activability_entity_selector(),
+            vol.Required(
+                CONF_VARIABLE_POWER, default=defaults.get(CONF_VARIABLE_POWER, False)
+            ): selector.BooleanSelector(),
+            vol.Optional(CONF_VALIDATION_SECONDS): _number_selector(0, 86400, "s"),
+            vol.Optional(CONF_OFF_HYSTERESIS_W): _number_selector(0, 10000, "W"),
+            vol.Optional(
+                CONF_BUDGET_RESERVATION_MODE,
+                default=defaults.get(CONF_BUDGET_RESERVATION_MODE, ""),
+            ): _select_selector(["", *BUDGET_MODES]),
+        }
+    )
     return vol.Schema(schema)
 
 
 def _battery_schema(defaults: dict, is_new: bool = True) -> vol.Schema:
     schema: dict = {}
     if is_new:
-        schema[vol.Required(CONF_BATTERY_ID, default=defaults.get(CONF_BATTERY_ID, ""))] = selector.TextSelector()
-    schema.update({
-        vol.Required(CONF_BATTERY_POWER_SENSOR, default=defaults.get(CONF_BATTERY_POWER_SENSOR, "")): _power_sensor_selector(),
-        vol.Required(CONF_BATTERY_ACTION_ENTITY_ID, default=defaults.get(CONF_BATTERY_ACTION_ENTITY_ID, "")): _action_entity_selector(),
-        vol.Required(CONF_BATTERY_ACTION_VALUE_ON, default=defaults.get(CONF_BATTERY_ACTION_VALUE_ON, "on")): selector.TextSelector(),
-        vol.Required(CONF_BATTERY_ACTION_VALUE_OFF, default=defaults.get(CONF_BATTERY_ACTION_VALUE_OFF, "off")): selector.TextSelector(),
-        vol.Optional(CONF_BATTERY_EXCLUDED_STATE, default=defaults.get(CONF_BATTERY_EXCLUDED_STATE, "")): selector.TextSelector(),
-        vol.Required(CONF_BATTERY_DEFAULT_ON, default=defaults.get(CONF_BATTERY_DEFAULT_ON, True)): selector.BooleanSelector(),
-    })
+        schema[
+            vol.Required(CONF_BATTERY_ID, default=defaults.get(CONF_BATTERY_ID, ""))
+        ] = selector.TextSelector()
+    schema.update(
+        {
+            vol.Required(
+                CONF_BATTERY_POWER_SENSOR,
+                default=defaults.get(CONF_BATTERY_POWER_SENSOR, ""),
+            ): _power_sensor_selector(),
+            vol.Required(
+                CONF_BATTERY_ACTION_ENTITY_ID,
+                default=defaults.get(CONF_BATTERY_ACTION_ENTITY_ID, ""),
+            ): _action_entity_selector(),
+            vol.Required(
+                CONF_BATTERY_ACTION_VALUE_ON,
+                default=defaults.get(CONF_BATTERY_ACTION_VALUE_ON, "on"),
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_BATTERY_ACTION_VALUE_OFF,
+                default=defaults.get(CONF_BATTERY_ACTION_VALUE_OFF, "off"),
+            ): selector.TextSelector(),
+            vol.Optional(
+                CONF_BATTERY_EXCLUDED_STATE,
+                default=defaults.get(CONF_BATTERY_EXCLUDED_STATE, ""),
+            ): selector.TextSelector(),
+            vol.Required(
+                CONF_BATTERY_DEFAULT_ON,
+                default=defaults.get(CONF_BATTERY_DEFAULT_ON, True),
+            ): selector.BooleanSelector(),
+        }
+    )
     return vol.Schema(schema)
 
 
@@ -203,14 +320,21 @@ def _battery_schema(defaults: dict, is_new: bool = True) -> vol.Schema:
 
 def _validate_consumer_id(value: str) -> str:
     if not _CONSUMER_ID_RE.match(value):
-        raise vol.Invalid("consumer_id must start with a letter and contain only lowercase letters, digits, and underscores")
+        raise vol.Invalid(
+            "consumer_id must start with a letter and contain only lowercase letters, digits, and underscores"
+        )
     return value
 
 
 def _normalize_consumer(data: dict) -> dict:
     """Normalize consumer data: strip empty strings, coerce numerics."""
     out = dict(data)
-    for key in (CONF_GROUP, CONF_IS_ACTIVABLE_ENTITY, CONF_POWER_MIN_W_ENTITY, CONF_BUDGET_RESERVATION_MODE):
+    for key in (
+        CONF_GROUP,
+        CONF_IS_ACTIVABLE_ENTITY,
+        CONF_POWER_MIN_W_ENTITY,
+        CONF_BUDGET_RESERVATION_MODE,
+    ):
         if not out.get(key):
             out.pop(key, None)
     # Cast numeric fields
@@ -224,7 +348,9 @@ def _normalize_consumer(data: dict) -> dict:
     action_entity = out.get(CONF_ACTION_ENTITY_ID, "")
     domain = action_entity.split(".", 1)[0] if "." in action_entity else ""
     if domain not in SUPPORTED_ACTION_DOMAINS:
-        raise vol.Invalid(f"Unsupported action domain '{domain}'; must be one of {sorted(SUPPORTED_ACTION_DOMAINS)}")
+        raise vol.Invalid(
+            f"Unsupported action domain '{domain}'; must be one of {sorted(SUPPORTED_ACTION_DOMAINS)}"
+        )
     return out
 
 
@@ -287,15 +413,37 @@ class SolarOrchestratorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             # Coerce numeric values from selectors (may be returned as float)
-            user_input[CONF_CYCLE_SECONDS] = int(user_input.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS))
-            user_input[CONF_VALIDATION_SECONDS] = float(user_input.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS))
-            user_input[CONF_OFF_HYSTERESIS_W] = float(user_input.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W))
-            user_input[CONF_BATTERY_DISCHARGE_GUARD_W] = float(user_input.get(CONF_BATTERY_DISCHARGE_GUARD_W, DEFAULT_BATTERY_DISCHARGE_GUARD_W))
-            user_input[CONF_PRODUCTION_DISABLE_THRESHOLD_W] = float(user_input.get(CONF_PRODUCTION_DISABLE_THRESHOLD_W, DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W))
+            user_input[CONF_CYCLE_SECONDS] = int(
+                user_input.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS)
+            )
+            user_input[CONF_VALIDATION_SECONDS] = float(
+                user_input.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS)
+            )
+            user_input[CONF_OFF_HYSTERESIS_W] = float(
+                user_input.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W)
+            )
+            user_input[CONF_BATTERY_DISCHARGE_GUARD_W] = float(
+                user_input.get(
+                    CONF_BATTERY_DISCHARGE_GUARD_W, DEFAULT_BATTERY_DISCHARGE_GUARD_W
+                )
+            )
+            user_input[CONF_PRODUCTION_DISABLE_THRESHOLD_W] = float(
+                user_input.get(
+                    CONF_PRODUCTION_DISABLE_THRESHOLD_W,
+                    DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W,
+                )
+            )
 
-            manager_name = self._manager_data.pop(CONF_MANAGER_NAME, DEFAULT_MANAGER_NAME)
+            manager_name = self._manager_data.pop(
+                CONF_MANAGER_NAME, DEFAULT_MANAGER_NAME
+            )
             # Merge sources into options
-            options = {**self._manager_data, **user_input, CONF_CONSUMERS: [], CONF_BATTERIES: []}
+            options = {
+                **self._manager_data,
+                **user_input,
+                CONF_CONSUMERS: [],
+                CONF_BATTERIES: [],
+            }
 
             return self.async_create_entry(
                 title=manager_name,
@@ -346,22 +494,42 @@ class SolarOrchestratorOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
             elif not user_input.get(CONF_NET_CONSUMPTION_SENSOR):
                 errors[CONF_NET_CONSUMPTION_SENSOR] = "required"
             if not errors:
-                user_input[CONF_CYCLE_SECONDS] = int(user_input.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS))
-                user_input[CONF_VALIDATION_SECONDS] = float(user_input.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS))
-                user_input[CONF_OFF_HYSTERESIS_W] = float(user_input.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W))
-                user_input[CONF_BATTERY_DISCHARGE_GUARD_W] = float(user_input.get(CONF_BATTERY_DISCHARGE_GUARD_W, DEFAULT_BATTERY_DISCHARGE_GUARD_W))
-                user_input[CONF_PRODUCTION_DISABLE_THRESHOLD_W] = float(user_input.get(CONF_PRODUCTION_DISABLE_THRESHOLD_W, DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W))
+                user_input[CONF_CYCLE_SECONDS] = int(
+                    user_input.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS)
+                )
+                user_input[CONF_VALIDATION_SECONDS] = float(
+                    user_input.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS)
+                )
+                user_input[CONF_OFF_HYSTERESIS_W] = float(
+                    user_input.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W)
+                )
+                user_input[CONF_BATTERY_DISCHARGE_GUARD_W] = float(
+                    user_input.get(
+                        CONF_BATTERY_DISCHARGE_GUARD_W,
+                        DEFAULT_BATTERY_DISCHARGE_GUARD_W,
+                    )
+                )
+                user_input[CONF_PRODUCTION_DISABLE_THRESHOLD_W] = float(
+                    user_input.get(
+                        CONF_PRODUCTION_DISABLE_THRESHOLD_W,
+                        DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W,
+                    )
+                )
                 new_opts = {**opts, **user_input}
                 return self.async_create_entry(data=new_opts)
 
         defaults = {
             **opts,
-            CONF_MANAGER_NAME: self.config_entry.data.get(CONF_MANAGER_NAME, DEFAULT_MANAGER_NAME),
+            CONF_MANAGER_NAME: self.config_entry.data.get(
+                CONF_MANAGER_NAME, DEFAULT_MANAGER_NAME
+            ),
         }
-        combined_schema = vol.Schema({
-            **_manager_sources_schema(defaults).schema,
-            **_global_options_schema(defaults).schema,
-        })
+        combined_schema = vol.Schema(
+            {
+                **_manager_sources_schema(defaults).schema,
+                **_global_options_schema(defaults).schema,
+            }
+        )
 
         return self.async_show_form(
             step_id="manager_settings",
@@ -428,9 +596,11 @@ class SolarOrchestratorOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
         consumer_options = [c[CONF_CONSUMER_ID] for c in consumers]
         return self.async_show_form(
             step_id="edit_consumer_pick",
-            data_schema=vol.Schema({
-                vol.Required("consumer_id"): _select_selector(consumer_options),
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required("consumer_id"): _select_selector(consumer_options),
+                }
+            ),
         )
 
     async def async_step_edit_consumer(
@@ -453,7 +623,9 @@ class SolarOrchestratorOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
             except vol.Invalid as exc:
                 errors["base"] = str(exc)
             else:
-                updated = [normalized if c[CONF_CONSUMER_ID] == cid else c for c in consumers]
+                updated = [
+                    normalized if c[CONF_CONSUMER_ID] == cid else c for c in consumers
+                ]
                 new_opts = {**opts, CONF_CONSUMERS: updated}
                 return self.async_create_entry(data=new_opts)
 
@@ -479,9 +651,11 @@ class SolarOrchestratorOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
         consumer_options = [c[CONF_CONSUMER_ID] for c in consumers]
         return self.async_show_form(
             step_id="remove_consumer_pick",
-            data_schema=vol.Schema({
-                vol.Required("consumer_id"): _select_selector(consumer_options),
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required("consumer_id"): _select_selector(consumer_options),
+                }
+            ),
         )
 
     async def async_step_remove_consumer_confirm(
@@ -552,9 +726,11 @@ class SolarOrchestratorOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
         battery_options = [b[CONF_BATTERY_ID] for b in batteries]
         return self.async_show_form(
             step_id="edit_battery_pick",
-            data_schema=vol.Schema({
-                vol.Required("battery_id"): _select_selector(battery_options),
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required("battery_id"): _select_selector(battery_options),
+                }
+            ),
         )
 
     async def async_step_edit_battery(
@@ -571,7 +747,9 @@ class SolarOrchestratorOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
         if user_input is not None:
             user_input[CONF_BATTERY_ID] = bid
             normalized = _normalize_battery(user_input)
-            updated = [normalized if b[CONF_BATTERY_ID] == bid else b for b in batteries]
+            updated = [
+                normalized if b[CONF_BATTERY_ID] == bid else b for b in batteries
+            ]
             new_opts = {**opts, CONF_BATTERIES: updated}
             return self.async_create_entry(data=new_opts)
 
@@ -596,9 +774,11 @@ class SolarOrchestratorOptionsFlow(config_entries.OptionsFlowWithConfigEntry):
         battery_options = [b[CONF_BATTERY_ID] for b in batteries]
         return self.async_show_form(
             step_id="remove_battery_pick",
-            data_schema=vol.Schema({
-                vol.Required("battery_id"): _select_selector(battery_options),
-            }),
+            data_schema=vol.Schema(
+                {
+                    vol.Required("battery_id"): _select_selector(battery_options),
+                }
+            ),
         )
 
     async def async_step_remove_battery_confirm(

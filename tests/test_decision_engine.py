@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 # Add the custom_components parent to the path so we can import directly
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -18,7 +19,10 @@ from custom_components.solar_orchestrator.const import (
     STATUS_OFF_ACTIVATION_DEFERRED,
     STATUS_OFF_ACTIVATION_VALIDATION,
     STATUS_OFF_GROUP_EXCLUSIVITY,
+    STATUS_OFF_MANUAL_OVERRIDE_EXIT,
+    STATUS_OFF_NON_ACTIVABLE,
     STATUS_OFF_NOT_ENOUGH_SOLAR,
+    STATUS_OFF_POWER_MIN_UNAVAILABLE,
     STATUS_OFF_PRODUCTION_GUARD,
     STATUS_OFF_VALIDATED_DEACTIVATION,
     STATUS_ON_ACTIVATION_VALIDATION,
@@ -28,8 +32,10 @@ from custom_components.solar_orchestrator.const import (
     STATUS_ON_PRODUCTION_GUARD_EXEMPT,
 )
 from custom_components.solar_orchestrator.decision_engine import (
+    _has_active_variable_power,
     compute_surplus,
     is_on,
+    parse_bool_like,
     resolve_power,
     run_decision,
 )
@@ -53,7 +59,6 @@ def _base_config(**kwargs) -> ManagerConfig:
         "name": "Test",
         "production_sensor": "sensor.production",
         "net_consumption_sensor": "sensor.net",
-        "total_consumption_sensor": None,
         "cycle_seconds": 30,
         "validation_seconds": 300,
         "off_hysteresis_w": 400,
@@ -126,9 +131,37 @@ class TestIsOn(unittest.TestCase):
         self.assertTrue(is_on(action, {"select.mode": "Boost"}))
         self.assertFalse(is_on(action, {"select.mode": "Silence"}))
 
+    def test_input_boolean_default_mapping(self):
+        action = ActionConfig("input_boolean.boiler", "on", "off")
+        self.assertTrue(is_on(action, {"input_boolean.boiler": "on"}))
+        self.assertFalse(is_on(action, {"input_boolean.boiler": "off"}))
+
+    def test_input_boolean_inverted_mapping(self):
+        action = ActionConfig("input_boolean.boiler", "off", "on")
+        self.assertTrue(is_on(action, {"input_boolean.boiler": "off"}))
+        self.assertFalse(is_on(action, {"input_boolean.boiler": "on"}))
+
     def test_unavailable(self):
         action = ActionConfig("switch.x", "on", "off")
         self.assertFalse(is_on(action, {"switch.x": None}))
+
+
+class TestParseBoolLike(unittest.TestCase):
+    def test_true_like_values(self):
+        self.assertTrue(parse_bool_like(True))
+        self.assertTrue(parse_bool_like(1))
+        self.assertTrue(parse_bool_like("on"))
+        self.assertTrue(parse_bool_like("TRUE"))
+
+    def test_false_like_values(self):
+        self.assertFalse(parse_bool_like(False))
+        self.assertFalse(parse_bool_like(0))
+        self.assertFalse(parse_bool_like("off"))
+        self.assertFalse(parse_bool_like("False"))
+
+    def test_unparsable_values(self):
+        self.assertIsNone(parse_bool_like(None))
+        self.assertIsNone(parse_bool_like("maybe"))
 
 
 class TestComputeSurplus(unittest.TestCase):
@@ -542,6 +575,202 @@ class TestTimerStatePersistence(unittest.TestCase):
         # Candidate preserved in next_timer_state
         self.assertIsNotNone(output.next_timer_state.get("c1"))
         self.assertIsNotNone(output.next_timer_state["c1"].activation)
+
+
+class TestDecisionEngineEdgeCoverage(unittest.TestCase):
+    def test_resolve_power_invalid_and_empty_entity_id(self):
+        self.assertIsNone(resolve_power("sensor.bad", {"sensor.bad": "abc"}))
+        self.assertIsNone(resolve_power("", {"": "123"}))
+
+    def test_is_on_input_number_invalid_and_input_boolean_fallback(self):
+        num = ActionConfig("input_number.limit", 42, 0)
+        self.assertFalse(is_on(num, {"input_number.limit": "not-a-number"}))
+
+        ib = ActionConfig("input_boolean.flag", "maybe", "off")
+        self.assertTrue(is_on(ib, {"input_boolean.flag": "on"}))
+        self.assertFalse(is_on(ib, {"input_boolean.flag": "off"}))
+
+    def test_power_min_unavailable_and_non_activable(self):
+        c_unavail = _consumer("u1", power_min="sensor.u1_min")
+        c_non_activable = _consumer("u2", power_min=1000, is_activable_entity="binary_sensor.u2_ok")
+        config = _base_config(consumers=[c_unavail, c_non_activable], validation_seconds=0)
+        states = _states(**{
+            "sensor.net": "-5000",
+            "switch.u1": "off",
+            "sensor.u1_power": "0",
+            "sensor.u1_min": None,
+            "switch.u2": "off",
+            "sensor.u2_power": "0",
+            "binary_sensor.u2_ok": "off",
+        })
+        out = run_decision(config, states, {}, NOW)
+        statuses = {d.consumer_id: d.status for d in out.consumer_decisions}
+        self.assertEqual(statuses["u1"], STATUS_OFF_POWER_MIN_UNAVAILABLE)
+        self.assertEqual(statuses["u2"], STATUS_OFF_NON_ACTIVABLE)
+
+    def test_global_disabled_status_paths(self):
+        c_on = _consumer("on1", power_min=100)
+        c_off = _consumer("off1", power_min=100)
+        config = _base_config(consumers=[c_on, c_off], validation_seconds=0)
+        states = _states(**{
+            "sensor.net": "-500",
+            "switch.on1": "on", "sensor.on1_power": "100",
+            "switch.off1": "off", "sensor.off1_power": "0",
+        })
+        out = run_decision(config, states, {}, NOW, is_enabled=False)
+        statuses = {d.consumer_id: d.status for d in out.consumer_decisions}
+        self.assertEqual(statuses["on1"], STATUS_ON_MAINTAINED)
+        self.assertEqual(statuses["off1"], STATUS_OFF_NOT_ENOUGH_SOLAR)
+
+    def test_production_guard_override_on_and_battery_actions(self):
+        c = _consumer("c1", power_min=1000, variable_power=True)
+        bat = BatteryConfig(
+            battery_id="bat1",
+            power_sensor="sensor.bat_power",
+            action=ActionConfig("select.bat", "smart", "smart_charging"),
+            default_on=True,
+        )
+        config = _base_config(consumers=[c], batteries=[bat], production_disable_threshold_w=50)
+        states = _states(**{
+            "sensor.production": "20",
+            "sensor.net": "0",
+            "switch.c1": "off",
+            "sensor.c1_power": "0",
+            "select.bat": "smart",
+            "sensor.bat_power": "0",
+        })
+        out = run_decision(config, states, {}, NOW, manual_overrides={"c1": True})
+        self.assertIn(("c1", True), out.action_plan)
+        self.assertFalse(out.battery_desired_on["bat1"])
+        self.assertIn(("bat1", False), out.battery_action_plan)
+
+    def test_production_guard_skips_battery_in_excluded_state(self):
+        c = _consumer("c1", power_min=1000)
+        bat = BatteryConfig(
+            battery_id="bat1",
+            power_sensor="sensor.bat_power",
+            action=ActionConfig("select.bat", "smart", "smart_charging"),
+            excluded_state="manual",
+            default_on=True,
+        )
+        config = _base_config(consumers=[c], batteries=[bat], production_disable_threshold_w=50)
+        states = _states(**{
+            "sensor.production": "20",
+            "sensor.net": "0",
+            "switch.c1": "off",
+            "sensor.c1_power": "0",
+            "select.bat": "manual",
+            "sensor.bat_power": "0",
+        })
+        out = run_decision(config, states, {}, NOW)
+        self.assertNotIn("bat1", out.battery_desired_on)
+
+    def test_manual_override_with_unavailable_power_min_uses_zero(self):
+        c = _consumer("c1", power_min="sensor.c1_min")
+        config = _base_config(consumers=[c], validation_seconds=0)
+        states = _states(**{
+            "sensor.net": "0",
+            "switch.c1": "off",
+            "sensor.c1_power": "0",
+            "sensor.c1_min": None,
+        })
+        out = run_decision(config, states, {}, NOW, manual_overrides={"c1": True})
+        self.assertEqual(out.consumer_decisions[0].status, STATUS_ON_MANUAL_OVERRIDE)
+
+    def test_manual_override_exit_and_override_reset_on_active_consumer(self):
+        c = _consumer("c1", power_min=1000)
+        config = _base_config(consumers=[c], off_hysteresis_w=0, validation_seconds=0)
+        states = _states(**{
+            "sensor.net": "0",
+            "switch.c1": "on",
+            "sensor.c1_power": "0",
+        })
+
+        ts_low_budget = {"c1": ConsumerTimerState(manual_override_was_active=True)}
+        out1 = run_decision(config, states, ts_low_budget, NOW)
+        self.assertEqual(out1.consumer_decisions[0].status, STATUS_OFF_MANUAL_OVERRIDE_EXIT)
+
+        states_high = _states(**{
+            "sensor.net": "-2000",
+            "switch.c1": "on",
+            "sensor.c1_power": "1000",
+        })
+        ts_sufficient = {"c1": ConsumerTimerState(manual_override_was_active=True)}
+        out2 = run_decision(config, states_high, ts_sufficient, NOW)
+        self.assertEqual(out2.consumer_decisions[0].status, STATUS_ON_MAINTAINED)
+        self.assertFalse(out2.next_timer_state["c1"].manual_override_was_active)
+
+    def test_battery_discharge_guard_blocks_activation(self):
+        c = _consumer("c1", power_min=500)
+        bat = BatteryConfig(
+            battery_id="bat1",
+            power_sensor="sensor.bat_power",
+            action=ActionConfig("select.bat", "smart", "smart_charging"),
+            default_on=True,
+        )
+        config = _base_config(consumers=[c], batteries=[bat], battery_discharge_guard_w=200, validation_seconds=0)
+        states = _states(**{
+            "sensor.net": "-5000",
+            "switch.c1": "off", "sensor.c1_power": "0",
+            "sensor.bat_power": "500",
+            "select.bat": "smart",
+        })
+        out = run_decision(config, states, {}, NOW)
+        self.assertEqual(out.consumer_decisions[0].status, STATUS_OFF_NOT_ENOUGH_SOLAR)
+        self.assertEqual(out.consumer_decisions[0].reason_detail, "battery_discharge_guard")
+
+    def test_validated_candidate_can_fail_final_budget_check(self):
+        c = _consumer("c1", power_min=1000, off_hysteresis_w=400)
+        config = _base_config(consumers=[c], validation_seconds=0)
+        states = _states(**{
+            "sensor.net": "-700",
+            "switch.c1": "off",
+            "sensor.c1_power": "0",
+        })
+        ts = {"c1": ConsumerTimerState(activation=TimerCandidate(start=NOW - 10, wait=0))}
+        out = run_decision(config, states, ts, NOW)
+        self.assertEqual(out.consumer_decisions[0].status, STATUS_OFF_NOT_ENOUGH_SOLAR)
+
+    def test_manual_override_reassertion_after_group_exclusivity(self):
+        c_hi = _consumer("hi", priority=90, power_min=100, group="g")
+        c_lo = _consumer("lo", priority=10, power_min=100, group="g")
+        config = _base_config(consumers=[c_hi, c_lo], validation_seconds=0, allow_multiple_consumers=True)
+        states = _states(**{
+            "sensor.net": "-5000",
+            "switch.hi": "on", "sensor.hi_power": "100",
+            "switch.lo": "on", "sensor.lo_power": "100",
+        })
+        out = run_decision(config, states, {}, NOW, manual_overrides={"lo": True})
+        statuses = {d.consumer_id: d.status for d in out.consumer_decisions}
+        self.assertEqual(statuses["lo"], STATUS_ON_MANUAL_OVERRIDE)
+        self.assertIn("lo", out.selected_consumer_ids)
+
+    def test_defensive_missing_consumer_in_action_plan_and_variable_power_helper(self):
+        c = _consumer("c1", power_min=1000, variable_power=True)
+        config = _base_config(consumers=[c], validation_seconds=0)
+        states = _states(**{"sensor.net": "-5000", "switch.c1": "off", "sensor.c1_power": "0"})
+
+        def _inject_ghost(consumers, desired, st):
+            desired["ghost"] = True
+            return {}
+
+        with patch("custom_components.solar_orchestrator.decision_engine._enforce_group_exclusivity", side_effect=_inject_ghost):
+            out = run_decision(config, states, {}, NOW)
+        self.assertNotIn(("ghost", True), out.action_plan)
+
+        self.assertTrue(_has_active_variable_power([c], {"c1": True}, states))
+
+    def test_budget_reservation_min_mode_for_active_consumer(self):
+        c = _consumer("c1", power_min=500, budget_reservation_mode="min")
+        config = _base_config(consumers=[c], validation_seconds=0, off_hysteresis_w=400)
+        states = _states(**{
+            "sensor.net": "-3000",
+            "switch.c1": "on",
+            "sensor.c1_power": "1500",
+        })
+        out = run_decision(config, states, {}, NOW)
+        # min mode reserves 500 (power_min), not 1500 (measured), so remaining budget stays high.
+        self.assertGreaterEqual(out.remaining_budget_w, 2000)
 
 
 if __name__ == "__main__":

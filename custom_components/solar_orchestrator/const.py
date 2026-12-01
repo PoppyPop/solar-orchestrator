@@ -8,7 +8,6 @@ CONF_MANAGER_NAME = "name"
 # ── Options keys (editable via options flow) ───────────────────────────────
 CONF_PRODUCTION_SENSOR = "production_sensor"
 CONF_NET_CONSUMPTION_SENSOR = "net_consumption_sensor"
-CONF_TOTAL_CONSUMPTION_SENSOR = "total_consumption_sensor"
 CONF_CYCLE_SECONDS = "cycle_seconds"
 CONF_VALIDATION_SECONDS = "validation_seconds"
 CONF_OFF_HYSTERESIS_W = "off_hysteresis_w"
@@ -73,7 +72,9 @@ ENTITY_CONSUMER_MANUAL_OVERRIDE = "manual_override"
 PLATFORMS = ["binary_sensor", "sensor", "switch"]
 
 # ── Action domains ─────────────────────────────────────────────────────────
-SUPPORTED_ACTION_DOMAINS = frozenset(["switch", "select", "input_number", "script"])
+SUPPORTED_ACTION_DOMAINS = frozenset(
+    ["switch", "select", "input_number", "input_boolean", "script"]
+)
 
 # ── Budget reservation modes ───────────────────────────────────────────────
 BUDGET_MODE_MAX = "max"

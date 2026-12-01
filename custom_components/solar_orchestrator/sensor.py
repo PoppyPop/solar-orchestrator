@@ -13,7 +13,7 @@ Consumer sensor:
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, ClassVar
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -35,6 +35,21 @@ from .const import (
     ENTITY_MANAGER_REMAINING_BUDGET,
     ENTITY_MANAGER_SELECTED_CONSUMERS,
     ENTITY_MANAGER_SURPLUS,
+    STATUS_ERROR_SOURCE_UNAVAILABLE,
+    STATUS_OFF_ACTIVATION_DEFERRED,
+    STATUS_OFF_ACTIVATION_VALIDATION,
+    STATUS_OFF_GROUP_EXCLUSIVITY,
+    STATUS_OFF_MANUAL_OVERRIDE_EXIT,
+    STATUS_OFF_NON_ACTIVABLE,
+    STATUS_OFF_NOT_ENOUGH_SOLAR,
+    STATUS_OFF_POWER_MIN_UNAVAILABLE,
+    STATUS_OFF_PRODUCTION_GUARD,
+    STATUS_OFF_VALIDATED_DEACTIVATION,
+    STATUS_ON_ACTIVATION_VALIDATION,
+    STATUS_ON_DEACTIVATION_VALIDATION,
+    STATUS_ON_MAINTAINED,
+    STATUS_ON_MANUAL_OVERRIDE,
+    STATUS_ON_PRODUCTION_GUARD_EXEMPT,
 )
 from .coordinator import SolarOrchestratorCoordinator
 from .entity import SolarOrchestratorEntity
@@ -183,8 +198,26 @@ class ManagerRemainingBudgetSensor(_ManagerSensor):
 class ConsumerStatusSensor(SolarOrchestratorEntity, SensorEntity):
     """Per-consumer status sensor (R-ENT-003)."""
 
+    _attr_device_class = SensorDeviceClass.ENUM
     _attr_translation_key = "consumer_status"
     _attr_icon = "mdi:power-plug"
+    _attr_options: ClassVar[list[str]] = [
+        STATUS_ON_MANUAL_OVERRIDE,
+        STATUS_ON_PRODUCTION_GUARD_EXEMPT,
+        STATUS_ON_MAINTAINED,
+        STATUS_ON_ACTIVATION_VALIDATION,
+        STATUS_ON_DEACTIVATION_VALIDATION,
+        STATUS_OFF_PRODUCTION_GUARD,
+        STATUS_OFF_NON_ACTIVABLE,
+        STATUS_OFF_NOT_ENOUGH_SOLAR,
+        STATUS_OFF_ACTIVATION_DEFERRED,
+        STATUS_OFF_ACTIVATION_VALIDATION,
+        STATUS_OFF_GROUP_EXCLUSIVITY,
+        STATUS_OFF_VALIDATED_DEACTIVATION,
+        STATUS_OFF_MANUAL_OVERRIDE_EXIT,
+        STATUS_OFF_POWER_MIN_UNAVAILABLE,
+        STATUS_ERROR_SOURCE_UNAVAILABLE,
+    ]
 
     def __init__(
         self,

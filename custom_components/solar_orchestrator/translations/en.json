@@ -3,12 +3,11 @@
     "step": {
       "user": {
         "title": "Solar Orchestrator – Sources",
-      "description": "Configure power measurement sources. Enabled, Dry Run, Debug and consumer Manual Override switches are created automatically on the respective devices.",
+        "description": "Configure power measurement sources. Enabled, Dry Run, Debug and consumer Manual Override switches are created automatically on the respective devices.",
         "data": {
           "name": "Manager name",
           "production_sensor": "Production sensor",
-          "net_consumption_sensor": "Net consumption sensor (negative = export)",
-        "total_consumption_sensor": "Total consumption sensor (optional)"
+          "net_consumption_sensor": "Net consumption sensor (negative = export)"
         }
       },
       "global_options": {
@@ -45,7 +44,6 @@
           "name": "Manager name",
           "production_sensor": "Production sensor",
           "net_consumption_sensor": "Net consumption sensor",
-          "total_consumption_sensor": "Total consumption sensor (optional)",
           "cycle_seconds": "Decision interval (s)",
           "validation_seconds": "Validation duration (s)",
           "off_hysteresis_w": "OFF hysteresis (W)",
@@ -213,14 +211,31 @@
         "name": "Remaining Budget"
       },
       "consumer_status": {
-        "name": "Status"
+        "name": "Status",
+        "state": {
+          "on_manual_override": "Manual override active",
+          "on_production_guard_exempt": "On - production guard exempt",
+          "on_maintained": "On - maintained",
+          "on_activation_validation": "On - activation validation",
+          "on_deactivation_validation": "On - deactivation validation",
+          "off_production_guard": "Off - production guard",
+          "off_non_activable": "Off - not activable",
+          "off_not_enough_solar": "Off - insufficient solar",
+          "off_activation_deferred": "Off - activation deferred",
+          "off_activation_validation": "Off - activation validation",
+          "off_group_exclusivity": "Off - group exclusivity",
+          "off_validated_deactivation": "Off - validated deactivation",
+          "off_manual_override_exit_insufficient_solar": "Off - override ended: insufficient solar",
+          "off_power_min_unavailable": "Off - minimum power unavailable",
+          "error_source_unavailable": "Error - source unavailable"
+        }
       }
     }
   },
   "issues": {
     "missing_helper": {
       "title": "Missing helper entity",
-      "description": "The helper entity '{entity_id}' ({name}) is missing. Create it in Settings → Helpers or reconfigure the integration."
+      "description": "The {domain} helper entity '{entity_id}' ({name}) is missing. Create it in Settings → Helpers or reconfigure the integration."
     }
   }
 }

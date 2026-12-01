@@ -7,6 +7,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
     "homeassistant>=2026.11.3",
     "ruff>=0.17.6",
 ]

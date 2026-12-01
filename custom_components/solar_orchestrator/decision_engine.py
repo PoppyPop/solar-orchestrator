@@ -51,6 +51,8 @@ from .models import (
 
 # State values treated as "off / unavailable"
 _OFF_STATES = frozenset({"off", "false", "unavailable", "unknown", None})
+_BOOL_TRUE_STATES = frozenset({"1", "true", "on", "yes"})
+_BOOL_FALSE_STATES = frozenset({"0", "false", "off", "no", ""})
 
 
 # ── Low-level state helpers ────────────────────────────────────────────────
@@ -62,9 +64,7 @@ def _get_state(states: dict[str, str | None], entity_id: str | None) -> str | No
     return states.get(entity_id)
 
 
-def resolve_power(
-    val: float | str, states: dict[str, str | None]
-) -> float | None:
+def resolve_power(val: float | str, states: dict[str, str | None]) -> float | None:
     """Resolve power_min_w: literal W or entity returning a W value."""
     if isinstance(val, (int, float)):
         return float(val)
@@ -73,7 +73,7 @@ def resolve_power(
         return None
     try:
         f = float(raw)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return None
     return f
 
@@ -81,6 +81,25 @@ def resolve_power(
 def _action_domain(action: ActionConfig) -> str:
     entity_id = action.entity_id or ""
     return entity_id.split(".", 1)[0] if "." in entity_id else ""
+
+
+def parse_bool_like(value: str | float | bool | None) -> bool | None:
+    """Parse common Home Assistant boolean-style values.
+
+    Returns ``None`` for values that cannot be interpreted as a boolean.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if value is None:
+        return None
+    normalized = str(value).strip().lower()
+    if normalized in _BOOL_TRUE_STATES:
+        return True
+    if normalized in _BOOL_FALSE_STATES:
+        return False
+    return None
 
 
 def is_on(action: ActionConfig, states: dict[str, str | None]) -> bool:
@@ -94,8 +113,13 @@ def is_on(action: ActionConfig, states: dict[str, str | None]) -> bool:
     if domain == "input_number":
         try:
             return float(state) == float(action.value_on)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             return False
+    if domain == "input_boolean":
+        value_on = parse_bool_like(action.value_on)
+        if value_on is None:
+            return state == "on"
+        return (state == "on") == value_on
     return state == str(action.value_on)
 
 
@@ -137,9 +161,7 @@ def _budget_reservation(
     return measured, measured
 
 
-def _effective_budget_mode(
-    consumer: ConsumerConfig, global_mode: str
-) -> str:
+def _effective_budget_mode(consumer: ConsumerConfig, global_mode: str) -> str:
     mode = consumer.budget_reservation_mode or global_mode
     return mode if mode in (BUDGET_MODE_MAX, BUDGET_MODE_MIN) else global_mode
 
@@ -190,7 +212,9 @@ def compute_surplus(
         if discharge_w is not None:
             battery_reintegration -= discharge_w  # subtract positive discharge
 
-    surplus = max(0.0, round(-net_consumption + active_power + battery_reintegration, 1))
+    surplus = max(
+        0.0, round(-net_consumption + active_power + battery_reintegration, 1)
+    )
     return surplus, active_power, battery_reintegration
 
 
@@ -245,8 +269,7 @@ def _enforce_group_exclusivity(
     group_losers: dict[str, str] = {}
     for members in groups.values():
         active = [
-            c for c in members
-            if desired.get(c.consumer_id, is_on(c.action, states))
+            c for c in members if desired.get(c.consumer_id, is_on(c.action, states))
         ]
         if len(active) <= 1:
             continue
@@ -297,13 +320,15 @@ def _run_production_guard(
             if currently_on:
                 action_plan.append((cid, False))
 
-        decisions.append(ConsumerDecision(
-            consumer_id=cid,
-            desired_on=override_active,
-            status=status,
-            priority=c.priority,
-            action_target=c.action.entity_id,
-        ))
+        decisions.append(
+            ConsumerDecision(
+                consumer_id=cid,
+                desired_on=override_active,
+                status=status,
+                priority=c.priority,
+                action_target=c.action.entity_id,
+            )
+        )
 
     # Battery: no new activations during guard, but still apply default battery state
     battery_desired: dict[str, bool] = {}
@@ -372,7 +397,9 @@ def run_decision(
         and production < config.production_disable_threshold_w
         and not transitions_in_progress
     ):
-        return _run_production_guard(config, states, timer_state, now, is_dry_run, _overrides)
+        return _run_production_guard(
+            config, states, timer_state, now, is_dry_run, _overrides
+        )
 
     # ── 2. Net consumption / health check ────────────────────────────────
     net_consumption = resolve_power(config.net_consumption_sensor, states)
@@ -428,7 +455,9 @@ def run_decision(
     for c in sorted_consumers:
         cid = c.consumer_id
         old_ts = timer_state.get(cid) or ConsumerTimerState()
-        hysteresis = c.off_hysteresis_w if c.off_hysteresis_w is not None else global_hysteresis
+        hysteresis = (
+            c.off_hysteresis_w if c.off_hysteresis_w is not None else global_hysteresis
+        )
         wait_s = _candidate_wait(c.validation_seconds, global_validation)
         budget_mode = _effective_budget_mode(c, global_budget_mode)
         currently_on = is_on(c.action, states)
@@ -446,19 +475,23 @@ def run_decision(
             power_min = resolve_power(c.power_min_w, states)
             if power_min is None:
                 power_min = 0.0
-            reservation, _ = _budget_reservation(c, power_min, budget_mode, currently_on, states)
+            reservation, _ = _budget_reservation(
+                c, power_min, budget_mode, currently_on, states
+            )
             desired[cid] = True
             budget -= reservation
             ts.activation = None
             ts.deactivation = None
             new_timer[cid] = ts
-            decisions.append(ConsumerDecision(
-                consumer_id=cid,
-                desired_on=True,
-                status=STATUS_ON_MANUAL_OVERRIDE,
-                priority=c.priority,
-                action_target=c.action.entity_id,
-            ))
+            decisions.append(
+                ConsumerDecision(
+                    consumer_id=cid,
+                    desired_on=True,
+                    status=STATUS_ON_MANUAL_OVERRIDE,
+                    priority=c.priority,
+                    action_target=c.action.entity_id,
+                )
+            )
             continue
 
         # Clear override flag when consumer is off and override ended
@@ -472,13 +505,15 @@ def run_decision(
             ts.activation = old_ts.activation
             ts.deactivation = old_ts.deactivation
             new_timer[cid] = ts
-            decisions.append(ConsumerDecision(
-                consumer_id=cid,
-                desired_on=currently_on,
-                status=STATUS_OFF_POWER_MIN_UNAVAILABLE,
-                priority=c.priority,
-                action_target=c.action.entity_id,
-            ))
+            decisions.append(
+                ConsumerDecision(
+                    consumer_id=cid,
+                    desired_on=currently_on,
+                    status=STATUS_OFF_POWER_MIN_UNAVAILABLE,
+                    priority=c.priority,
+                    action_target=c.action.entity_id,
+                )
+            )
             continue
 
         # ── Not activable ────────────────────────────────────────────────
@@ -488,13 +523,15 @@ def run_decision(
             ts.deactivation = None
             ts.manual_override_was_active = False
             new_timer[cid] = ts
-            decisions.append(ConsumerDecision(
-                consumer_id=cid,
-                desired_on=False,
-                status=STATUS_OFF_NON_ACTIVABLE,
-                priority=c.priority,
-                action_target=c.action.entity_id,
-            ))
+            decisions.append(
+                ConsumerDecision(
+                    consumer_id=cid,
+                    desired_on=False,
+                    status=STATUS_OFF_NON_ACTIVABLE,
+                    priority=c.priority,
+                    action_target=c.action.entity_id,
+                )
+            )
             continue
 
         # ── Disabled global orchestrator ─────────────────────────────────
@@ -503,13 +540,17 @@ def run_decision(
             ts.activation = old_ts.activation
             ts.deactivation = old_ts.deactivation
             new_timer[cid] = ts
-            decisions.append(ConsumerDecision(
-                consumer_id=cid,
-                desired_on=currently_on,
-                status=STATUS_ON_MAINTAINED if currently_on else STATUS_OFF_NOT_ENOUGH_SOLAR,
-                priority=c.priority,
-                action_target=c.action.entity_id,
-            ))
+            decisions.append(
+                ConsumerDecision(
+                    consumer_id=cid,
+                    desired_on=currently_on,
+                    status=STATUS_ON_MAINTAINED
+                    if currently_on
+                    else STATUS_OFF_NOT_ENOUGH_SOLAR,
+                    priority=c.priority,
+                    action_target=c.action.entity_id,
+                )
+            )
             continue
 
         # ── Active consumer logic ────────────────────────────────────────
@@ -522,13 +563,15 @@ def run_decision(
                 ts.deactivation = None
                 ts.manual_override_was_active = False
                 new_timer[cid] = ts
-                decisions.append(ConsumerDecision(
-                    consumer_id=cid,
-                    desired_on=False,
-                    status=STATUS_OFF_MANUAL_OVERRIDE_EXIT,
-                    priority=c.priority,
-                    action_target=c.action.entity_id,
-                ))
+                decisions.append(
+                    ConsumerDecision(
+                        consumer_id=cid,
+                        desired_on=False,
+                        status=STATUS_OFF_MANUAL_OVERRIDE_EXIT,
+                        priority=c.priority,
+                        action_target=c.action.entity_id,
+                    )
+                )
                 continue
 
             if override_was_active:
@@ -536,49 +579,61 @@ def run_decision(
 
             # Hysteresis check: maintain if budget is sufficient
             if budget + hysteresis >= power_min:
-                reservation, _ = _budget_reservation(c, power_min, budget_mode, True, states)
+                reservation, _ = _budget_reservation(
+                    c, power_min, budget_mode, True, states
+                )
                 desired[cid] = True
                 budget -= reservation
                 ts.deactivation = None
                 new_timer[cid] = ts
-                decisions.append(ConsumerDecision(
-                    consumer_id=cid,
-                    desired_on=True,
-                    status=STATUS_ON_MAINTAINED,
-                    priority=c.priority,
-                    action_target=c.action.entity_id,
-                ))
+                decisions.append(
+                    ConsumerDecision(
+                        consumer_id=cid,
+                        desired_on=True,
+                        status=STATUS_ON_MAINTAINED,
+                        priority=c.priority,
+                        action_target=c.action.entity_id,
+                    )
+                )
             else:
                 # Start / continue deactivation validation
-                deact_cand, created = _ensure_candidate(old_ts.deactivation, now, wait_s)
+                deact_cand, created = _ensure_candidate(
+                    old_ts.deactivation, now, wait_s
+                )
                 elapsed = now - deact_cand.start
                 if elapsed >= deact_cand.wait:
                     desired[cid] = False
                     ts.deactivation = None
                     new_timer[cid] = ts
-                    decisions.append(ConsumerDecision(
-                        consumer_id=cid,
-                        desired_on=False,
-                        status=STATUS_OFF_VALIDATED_DEACTIVATION,
-                        priority=c.priority,
-                        action_target=c.action.entity_id,
-                    ))
+                    decisions.append(
+                        ConsumerDecision(
+                            consumer_id=cid,
+                            desired_on=False,
+                            status=STATUS_OFF_VALIDATED_DEACTIVATION,
+                            priority=c.priority,
+                            action_target=c.action.entity_id,
+                        )
+                    )
                 else:
                     # Keep ON during deactivation validation
-                    reservation, _ = _budget_reservation(c, power_min, budget_mode, True, states)
+                    reservation, _ = _budget_reservation(
+                        c, power_min, budget_mode, True, states
+                    )
                     desired[cid] = True
                     # Note: budget is NOT deducted during deactivation validation
                     ts.deactivation = deact_cand
                     new_timer[cid] = ts
                     remaining = max(0.0, deact_cand.wait - elapsed)
-                    decisions.append(ConsumerDecision(
-                        consumer_id=cid,
-                        desired_on=True,
-                        status=STATUS_ON_DEACTIVATION_VALIDATION,
-                        remaining_seconds=remaining,
-                        priority=c.priority,
-                        action_target=c.action.entity_id,
-                    ))
+                    decisions.append(
+                        ConsumerDecision(
+                            consumer_id=cid,
+                            desired_on=True,
+                            status=STATUS_ON_DEACTIVATION_VALIDATION,
+                            remaining_seconds=remaining,
+                            priority=c.priority,
+                            action_target=c.action.entity_id,
+                        )
+                    )
 
         # ── Inactive consumer logic ──────────────────────────────────────
         else:
@@ -597,14 +652,16 @@ def run_decision(
                 desired[cid] = False
                 ts.activation = None
                 new_timer[cid] = ts
-                decisions.append(ConsumerDecision(
-                    consumer_id=cid,
-                    desired_on=False,
-                    status=STATUS_OFF_NOT_ENOUGH_SOLAR,
-                    reason_detail="battery_discharge_guard",
-                    priority=c.priority,
-                    action_target=c.action.entity_id,
-                ))
+                decisions.append(
+                    ConsumerDecision(
+                        consumer_id=cid,
+                        desired_on=False,
+                        status=STATUS_OFF_NOT_ENOUGH_SOLAR,
+                        reason_detail="battery_discharge_guard",
+                        priority=c.priority,
+                        action_target=c.action.entity_id,
+                    )
+                )
                 continue
 
             if budget >= activation_threshold:
@@ -615,27 +672,31 @@ def run_decision(
                     desired[cid] = False
                     ts.activation = act_cand
                     new_timer[cid] = ts
-                    decisions.append(ConsumerDecision(
-                        consumer_id=cid,
-                        desired_on=False,
-                        status=STATUS_OFF_ACTIVATION_VALIDATION,
-                        remaining_seconds=act_cand.wait,
-                        priority=c.priority,
-                        action_target=c.action.entity_id,
-                    ))
+                    decisions.append(
+                        ConsumerDecision(
+                            consumer_id=cid,
+                            desired_on=False,
+                            status=STATUS_OFF_ACTIVATION_VALIDATION,
+                            remaining_seconds=act_cand.wait,
+                            priority=c.priority,
+                            action_target=c.action.entity_id,
+                        )
+                    )
                 elif elapsed >= act_cand.wait:
                     # Validation complete
                     if not allow_multiple and activations_planned >= 1:
                         desired[cid] = False
                         ts.activation = act_cand  # retain validated candidate
                         new_timer[cid] = ts
-                        decisions.append(ConsumerDecision(
-                            consumer_id=cid,
-                            desired_on=False,
-                            status=STATUS_OFF_ACTIVATION_DEFERRED,
-                            priority=c.priority,
-                            action_target=c.action.entity_id,
-                        ))
+                        decisions.append(
+                            ConsumerDecision(
+                                consumer_id=cid,
+                                desired_on=False,
+                                status=STATUS_OFF_ACTIVATION_DEFERRED,
+                                priority=c.priority,
+                                action_target=c.action.entity_id,
+                            )
+                        )
                     else:
                         # Double-check budget is still sufficient
                         if budget >= power_min:
@@ -648,50 +709,58 @@ def run_decision(
                             ts.last_activated = now
                             activations_planned += 1
                             new_timer[cid] = ts
-                            decisions.append(ConsumerDecision(
-                                consumer_id=cid,
-                                desired_on=True,
-                                status=STATUS_ON_ACTIVATION_VALIDATION,
-                                priority=c.priority,
-                                action_target=c.action.entity_id,
-                            ))
+                            decisions.append(
+                                ConsumerDecision(
+                                    consumer_id=cid,
+                                    desired_on=True,
+                                    status=STATUS_ON_ACTIVATION_VALIDATION,
+                                    priority=c.priority,
+                                    action_target=c.action.entity_id,
+                                )
+                            )
                         else:
                             desired[cid] = False
                             ts.activation = None
                             new_timer[cid] = ts
-                            decisions.append(ConsumerDecision(
-                                consumer_id=cid,
-                                desired_on=False,
-                                status=STATUS_OFF_NOT_ENOUGH_SOLAR,
-                                priority=c.priority,
-                                action_target=c.action.entity_id,
-                            ))
+                            decisions.append(
+                                ConsumerDecision(
+                                    consumer_id=cid,
+                                    desired_on=False,
+                                    status=STATUS_OFF_NOT_ENOUGH_SOLAR,
+                                    priority=c.priority,
+                                    action_target=c.action.entity_id,
+                                )
+                            )
                 else:
                     # Validation in progress
                     desired[cid] = False
                     ts.activation = act_cand
                     new_timer[cid] = ts
                     remaining = max(0.0, act_cand.wait - elapsed)
-                    decisions.append(ConsumerDecision(
-                        consumer_id=cid,
-                        desired_on=False,
-                        status=STATUS_OFF_ACTIVATION_VALIDATION,
-                        remaining_seconds=remaining,
-                        priority=c.priority,
-                        action_target=c.action.entity_id,
-                    ))
+                    decisions.append(
+                        ConsumerDecision(
+                            consumer_id=cid,
+                            desired_on=False,
+                            status=STATUS_OFF_ACTIVATION_VALIDATION,
+                            remaining_seconds=remaining,
+                            priority=c.priority,
+                            action_target=c.action.entity_id,
+                        )
+                    )
             else:
                 # Not enough budget: reset activation candidate
                 desired[cid] = False
                 ts.activation = None
                 new_timer[cid] = ts
-                decisions.append(ConsumerDecision(
-                    consumer_id=cid,
-                    desired_on=False,
-                    status=STATUS_OFF_NOT_ENOUGH_SOLAR,
-                    priority=c.priority,
-                    action_target=c.action.entity_id,
-                ))
+                decisions.append(
+                    ConsumerDecision(
+                        consumer_id=cid,
+                        desired_on=False,
+                        status=STATUS_OFF_NOT_ENOUGH_SOLAR,
+                        priority=c.priority,
+                        action_target=c.action.entity_id,
+                    )
+                )
 
     # ── 4. Group exclusivity (R-GROUP-001–003) ────────────────────────────
     group_losers = _enforce_group_exclusivity(sorted_consumers, desired, states)

@@ -58,7 +58,6 @@ class ManagerConfig:
     name: str
     production_sensor: str
     net_consumption_sensor: str
-    total_consumption_sensor: str | None
     cycle_seconds: int
     validation_seconds: float
     off_hysteresis_w: float

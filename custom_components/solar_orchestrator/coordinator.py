@@ -52,7 +52,6 @@ from .const import (
     CONF_PRIORITY,
     CONF_PRODUCTION_DISABLE_THRESHOLD_W,
     CONF_PRODUCTION_SENSOR,
-    CONF_TOTAL_CONSUMPTION_SENSOR,
     CONF_VALIDATION_SECONDS,
     CONF_VARIABLE_POWER,
     DEFAULT_ALLOW_MULTIPLE_CONSUMERS,
@@ -68,7 +67,7 @@ from .const import (
     STORAGE_VERSION,
     SUPPORTED_ACTION_DOMAINS,
 )
-from .decision_engine import compute_surplus, run_decision
+from .decision_engine import compute_surplus, parse_bool_like, run_decision
 from .models import (
     ActionConfig,
     BatteryConfig,
@@ -95,7 +94,7 @@ def build_manager_config(entry: ConfigEntry) -> ManagerConfig:
         try:
             if isinstance(raw_power_min, str):
                 raw_power_min = float(raw_power_min)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             pass
 
         action = ActionConfig(
@@ -103,20 +102,22 @@ def build_manager_config(entry: ConfigEntry) -> ManagerConfig:
             value_on=c[CONF_ACTION_VALUE_ON],
             value_off=c[CONF_ACTION_VALUE_OFF],
         )
-        consumers.append(ConsumerConfig(
-            consumer_id=c[CONF_CONSUMER_ID],
-            name=c.get(CONF_CONSUMER_NAME, c[CONF_CONSUMER_ID]),
-            priority=c.get(CONF_PRIORITY, 50),
-            power_sensor=c[CONF_POWER_SENSOR],
-            power_min_w=raw_power_min,
-            action=action,
-            group=c.get(CONF_GROUP) or None,
-            is_activable_entity=c.get(CONF_IS_ACTIVABLE_ENTITY) or None,
-            variable_power=bool(c.get(CONF_VARIABLE_POWER, False)),
-            validation_seconds=c.get(CONF_VALIDATION_SECONDS),
-            off_hysteresis_w=c.get(CONF_OFF_HYSTERESIS_W),
-            budget_reservation_mode=c.get(CONF_BUDGET_RESERVATION_MODE) or None,
-        ))
+        consumers.append(
+            ConsumerConfig(
+                consumer_id=c[CONF_CONSUMER_ID],
+                name=c.get(CONF_CONSUMER_NAME, c[CONF_CONSUMER_ID]),
+                priority=c.get(CONF_PRIORITY, 50),
+                power_sensor=c[CONF_POWER_SENSOR],
+                power_min_w=raw_power_min,
+                action=action,
+                group=c.get(CONF_GROUP) or None,
+                is_activable_entity=c.get(CONF_IS_ACTIVABLE_ENTITY) or None,
+                variable_power=bool(c.get(CONF_VARIABLE_POWER, False)),
+                validation_seconds=c.get(CONF_VALIDATION_SECONDS),
+                off_hysteresis_w=c.get(CONF_OFF_HYSTERESIS_W),
+                budget_reservation_mode=c.get(CONF_BUDGET_RESERVATION_MODE) or None,
+            )
+        )
 
     batteries: list[BatteryConfig] = []
     for b in opts.get(CONF_BATTERIES, []):
@@ -125,26 +126,42 @@ def build_manager_config(entry: ConfigEntry) -> ManagerConfig:
             value_on=b[CONF_BATTERY_ACTION_VALUE_ON],
             value_off=b[CONF_BATTERY_ACTION_VALUE_OFF],
         )
-        batteries.append(BatteryConfig(
-            battery_id=b[CONF_BATTERY_ID],
-            power_sensor=b[CONF_BATTERY_POWER_SENSOR],
-            action=bat_action,
-            excluded_state=b.get(CONF_BATTERY_EXCLUDED_STATE) or None,
-            default_on=bool(b.get(CONF_BATTERY_DEFAULT_ON, True)),
-        ))
+        batteries.append(
+            BatteryConfig(
+                battery_id=b[CONF_BATTERY_ID],
+                power_sensor=b[CONF_BATTERY_POWER_SENSOR],
+                action=bat_action,
+                excluded_state=b.get(CONF_BATTERY_EXCLUDED_STATE) or None,
+                default_on=bool(b.get(CONF_BATTERY_DEFAULT_ON, True)),
+            )
+        )
 
     return ManagerConfig(
         name=data.get(CONF_MANAGER_NAME, "Solar Orchestrator"),
         production_sensor=opts[CONF_PRODUCTION_SENSOR],
         net_consumption_sensor=opts[CONF_NET_CONSUMPTION_SENSOR],
-        total_consumption_sensor=opts.get(CONF_TOTAL_CONSUMPTION_SENSOR) or None,
         cycle_seconds=int(opts.get(CONF_CYCLE_SECONDS, DEFAULT_CYCLE_SECONDS)),
-        validation_seconds=float(opts.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS)),
-        off_hysteresis_w=float(opts.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W)),
-        battery_discharge_guard_w=float(opts.get(CONF_BATTERY_DISCHARGE_GUARD_W, DEFAULT_BATTERY_DISCHARGE_GUARD_W)),
-        budget_reservation_mode=opts.get(CONF_BUDGET_RESERVATION_MODE, DEFAULT_BUDGET_RESERVATION_MODE),
-        allow_multiple_consumers=bool(opts.get(CONF_ALLOW_MULTIPLE_CONSUMERS, DEFAULT_ALLOW_MULTIPLE_CONSUMERS)),
-        production_disable_threshold_w=float(opts.get(CONF_PRODUCTION_DISABLE_THRESHOLD_W, DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W)),
+        validation_seconds=float(
+            opts.get(CONF_VALIDATION_SECONDS, DEFAULT_VALIDATION_SECONDS)
+        ),
+        off_hysteresis_w=float(
+            opts.get(CONF_OFF_HYSTERESIS_W, DEFAULT_OFF_HYSTERESIS_W)
+        ),
+        battery_discharge_guard_w=float(
+            opts.get(CONF_BATTERY_DISCHARGE_GUARD_W, DEFAULT_BATTERY_DISCHARGE_GUARD_W)
+        ),
+        budget_reservation_mode=opts.get(
+            CONF_BUDGET_RESERVATION_MODE, DEFAULT_BUDGET_RESERVATION_MODE
+        ),
+        allow_multiple_consumers=bool(
+            opts.get(CONF_ALLOW_MULTIPLE_CONSUMERS, DEFAULT_ALLOW_MULTIPLE_CONSUMERS)
+        ),
+        production_disable_threshold_w=float(
+            opts.get(
+                CONF_PRODUCTION_DISABLE_THRESHOLD_W,
+                DEFAULT_PRODUCTION_DISABLE_THRESHOLD_W,
+            )
+        ),
         consumers=consumers,
         batteries=batteries,
     )
@@ -160,9 +177,15 @@ def _serialize_state(
             "manual_override_was_active": s.manual_override_was_active,
         }
         if s.activation:
-            entry["activation"] = {"start": s.activation.start, "wait": s.activation.wait}
+            entry["activation"] = {
+                "start": s.activation.start,
+                "wait": s.activation.wait,
+            }
         if s.deactivation:
-            entry["deactivation"] = {"start": s.deactivation.start, "wait": s.deactivation.wait}
+            entry["deactivation"] = {
+                "start": s.deactivation.start,
+                "wait": s.deactivation.wait,
+            }
         if s.last_activated is not None:
             entry["last_activated"] = s.last_activated
         timers[cid] = entry
@@ -175,10 +198,20 @@ def _deserialize_timer_state(raw: dict) -> dict[str, ConsumerTimerState]:
         act = entry.get("activation")
         deact = entry.get("deactivation")
         out[cid] = ConsumerTimerState(
-            activation=TimerCandidate(start=float(act["start"]), wait=float(act["wait"])) if act else None,
-            deactivation=TimerCandidate(start=float(deact["start"]), wait=float(deact["wait"])) if deact else None,
+            activation=TimerCandidate(
+                start=float(act["start"]), wait=float(act["wait"])
+            )
+            if act
+            else None,
+            deactivation=TimerCandidate(
+                start=float(deact["start"]), wait=float(deact["wait"])
+            )
+            if deact
+            else None,
             last_activated=entry.get("last_activated"),
-            manual_override_was_active=bool(entry.get("manual_override_was_active", False)),
+            manual_override_was_active=bool(
+                entry.get("manual_override_was_active", False)
+            ),
         )
     return out
 
@@ -189,7 +222,9 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.entry = entry
         self.config = build_manager_config(entry)
-        self._store: Store = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}_{entry.entry_id}")
+        self._store: Store = Store(
+            hass, STORAGE_VERSION, f"{STORAGE_KEY}_{entry.entry_id}"
+        )
         self._timer_state: dict[str, ConsumerTimerState] = {}
         self._toggles: dict[str, Any] = {
             "enabled": True,
@@ -266,9 +301,7 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
         await self.async_load_state()
 
     async def _async_save_state(self) -> None:
-        await self._store.async_save(
-            _serialize_state(self._timer_state, self._toggles)
-        )
+        await self._store.async_save(_serialize_state(self._timer_state, self._toggles))
 
     # ── State gathering ────────────────────────────────────────────────────
 
@@ -279,15 +312,18 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
             self.config.production_sensor,
             self.config.net_consumption_sensor,
         }
-        if self.config.total_consumption_sensor:
-            entity_ids.add(self.config.total_consumption_sensor)
         for c in self.config.consumers:
-            entity_ids.update(filter(None, [
-                c.power_sensor,
-                c.action.entity_id,
-                c.is_activable_entity,
-                c.power_min_w if isinstance(c.power_min_w, str) else None,
-            ]))
+            entity_ids.update(
+                filter(
+                    None,
+                    [
+                        c.power_sensor,
+                        c.action.entity_id,
+                        c.is_activable_entity,
+                        c.power_min_w if isinstance(c.power_min_w, str) else None,
+                    ],
+                )
+            )
         for b in self.config.batteries:
             entity_ids.update([b.power_sensor, b.action.entity_id])
 
@@ -295,7 +331,10 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
             if not eid:
                 continue
             state_obj = self.hass.states.get(eid)
-            if state_obj is None or state_obj.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            if state_obj is None or state_obj.state in (
+                STATE_UNAVAILABLE,
+                STATE_UNKNOWN,
+            ):
                 states[eid] = None
             else:
                 states[eid] = state_obj.state
@@ -305,7 +344,14 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
     # ── Main update loop ───────────────────────────────────────────────────
 
     async def _async_update_data(self) -> DecisionOutput:
-        """Called every telemetry_cycle seconds. Runs arbitration every cycle_seconds."""
+        """Called every telemetry_cycle seconds. Runs arbitration every cycle_seconds.
+
+        Surplus is always recomputed from current net consumption so it reflects
+        real-time production even when the arbitration path (e.g. production guard)
+        would otherwise freeze it at 0 W.  This mirrors the original Pyscript design
+        that had a dedicated 5-second surplus cycle independent of the 30-second
+        decision cycle.
+        """
         self.config = build_manager_config(self.entry)
         states = self._gather_states()
         now = time.monotonic()
@@ -326,19 +372,25 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
             self._timer_state = output.next_timer_state
             await self._async_save_state()
             await self._async_apply_actions(output, states)
-            return output
+            base = output
+        else:
+            base = self.data
 
-        # Telemetry-only: reuse last decision but refresh surplus
+        # Always refresh surplus from live net-consumption every tick so the sensor
+        # stays current regardless of which path ran above.
         net = states.get(self.config.net_consumption_sensor)
         if net not in _UNAVAIL_STATES:
             try:
                 surplus, _, _ = compute_surplus(
-                    self.config.consumers, self.config.batteries, float(net), states  # type: ignore[arg-type]
+                    self.config.consumers,
+                    self.config.batteries,
+                    float(net),  # type: ignore[arg-type]
+                    states,
                 )
-                return dataclasses.replace(self.data, surplus_w=surplus)
-            except (ValueError, TypeError):
+                return dataclasses.replace(base, surplus_w=surplus)
+            except ValueError, TypeError:
                 pass
-        return self.data
+        return base
 
     async def _async_apply_actions(
         self,
@@ -367,7 +419,9 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
         """Call the HA service for a single action."""
         domain = action.entity_id.split(".", 1)[0] if "." in action.entity_id else ""
         if domain not in SUPPORTED_ACTION_DOMAINS:
-            _LOGGER.warning("Unsupported action domain '%s' for %s", domain, action.entity_id)
+            _LOGGER.warning(
+                "Unsupported action domain '%s' for %s", domain, action.entity_id
+            )
             return
 
         try:
@@ -394,6 +448,31 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
                     {"entity_id": action.entity_id, "value": value},
                     blocking=True,
                 )
+            elif domain == "input_boolean":
+                value_on = parse_bool_like(action.value_on)
+                value_off = parse_bool_like(action.value_off)
+                if value_on is None or value_off is None:
+                    _LOGGER.error(
+                        "Invalid input_boolean action values for %s (value_on=%r, value_off=%r)",
+                        action.entity_id,
+                        action.value_on,
+                        action.value_off,
+                    )
+                    return
+                if value_on == value_off:
+                    _LOGGER.error(
+                        "Ambiguous input_boolean action values for %s: value_on and value_off resolve to %s",
+                        action.entity_id,
+                        value_on,
+                    )
+                    return
+                value = value_on if turn_on else value_off
+                await self.hass.services.async_call(
+                    "input_boolean",
+                    "turn_on" if value else "turn_off",
+                    {"entity_id": action.entity_id},
+                    blocking=True,
+                )
             elif domain == "script":
                 await self.hass.services.async_call(
                     "script",
@@ -408,4 +487,3 @@ class SolarOrchestratorCoordinator(DataUpdateCoordinator[DecisionOutput]):
                 turn_on,
                 exc,
             )
-

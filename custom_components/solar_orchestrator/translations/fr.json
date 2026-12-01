@@ -3,15 +3,14 @@
     "step": {
       "user": {
         "title": "Solar Orchestrator – Sources",
-      "description": "Configurez les capteurs et les entités d'aide. Les aides booléennes acceptent input_boolean.* (auto-créé si absent) ou switch.* (doit déjà exister).",
+        "description": "Configurez les capteurs et les entités d'aide. Les aides booléennes acceptent input_boolean.* (auto-créé si absent) ou switch.* (doit déjà exister).",
         "data": {
           "name": "Nom du gestionnaire",
           "production_sensor": "Capteur de production",
           "net_consumption_sensor": "Capteur de consommation nette (négatif = export)",
-          "total_consumption_sensor": "Capteur de consommation totale (optionnel)",
-        "enabled_entity": "Aide activé (input_boolean.* ou switch.*)",
-        "dry_run_entity": "Aide simulation (input_boolean.* ou switch.*)",
-        "debug_entity": "Aide débogage (input_boolean.* ou switch.*)"
+          "enabled_entity": "Aide activé (input_boolean.* ou switch.*)",
+          "dry_run_entity": "Aide simulation (input_boolean.* ou switch.*)",
+          "debug_entity": "Aide débogage (input_boolean.* ou switch.*)"
         }
       },
       "global_options": {
@@ -48,7 +47,6 @@
           "name": "Nom du gestionnaire",
           "production_sensor": "Capteur de production",
           "net_consumption_sensor": "Capteur de consommation nette",
-          "total_consumption_sensor": "Capteur de consommation totale (optionnel)",
           "enabled_entity": "Aide activé",
           "dry_run_entity": "Aide simulation",
           "debug_entity": "Aide débogage",
@@ -206,7 +204,24 @@
         "name": "Budget restant"
       },
       "consumer_status": {
-        "name": "Statut"
+        "name": "Statut",
+        "state": {
+          "on_manual_override": "Forçage manuel actif",
+          "on_production_guard_exempt": "Allumé - exempt de la garde production",
+          "on_maintained": "Allumé - maintenu",
+          "on_activation_validation": "Allumé - validation de l'activation",
+          "on_deactivation_validation": "Allumé - validation de la désactivation",
+          "off_production_guard": "Éteint - garde production",
+          "off_non_activable": "Éteint - non activable",
+          "off_not_enough_solar": "Éteint - solaire insuffisant",
+          "off_activation_deferred": "Éteint - activation différée",
+          "off_activation_validation": "Éteint - validation de l'activation",
+          "off_group_exclusivity": "Éteint - exclusivité du groupe",
+          "off_validated_deactivation": "Éteint - désactivation validée",
+          "off_manual_override_exit_insufficient_solar": "Éteint - forçage terminé : solaire insuffisant",
+          "off_power_min_unavailable": "Éteint - puissance minimale indisponible",
+          "error_source_unavailable": "Erreur - source indisponible"
+        }
       }
     }
   },

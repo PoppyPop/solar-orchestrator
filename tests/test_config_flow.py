@@ -175,6 +175,17 @@ class TestRepositoryStructure(unittest.TestCase):
                     f"Missing translation: {lang}.json",
                 )
 
+    def test_missing_helper_translation_placeholders_match(self):
+        import json
+        import re
+
+        for filename in ["strings.json", "translations/en.json", "translations/fr.json"]:
+            with self.subTest(filename=filename):
+                data = json.loads(self._path(filename).read_text())
+                description = data["issues"]["missing_helper"]["description"]
+                placeholders = set(re.findall(r"\{([^}]+)\}", description))
+                self.assertEqual(placeholders, {"entity_id", "name", "domain"})
+
     def test_manifest_has_platinum_quality(self):
         import json
         manifest = json.loads(self._path("manifest.json").read_text())
